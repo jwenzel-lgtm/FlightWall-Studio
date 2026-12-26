@@ -1,0 +1,11 @@
+services:
+  flightwall-studio:
+    build: .
+    container_name: flightwall-studio
+    ports:
+      - "8770:8770"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=America/New_York
+    restart: unless-stopped
