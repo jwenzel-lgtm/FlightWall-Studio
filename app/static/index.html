@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlightWall Studio</title>
+<style>
+:root {
+  --bg: #0b1018;
+  --panel: #131b27;
+  --card: #1a2434;
+  --border: #273549;
+  --text: #eef3fb;
+  --muted: #8fa1ba;
+  --accent: #38bdf8;
+  --green: #34d399;
+  --amber: #fbbf24;
+  --red: #f87171;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 18px 16px 64px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: 0.01em;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.pill.ok { color: var(--green); border-color: rgba(52,211,153,0.35); }
+.pill.warn { color: var(--amber); border-color: rgba(251,191,36,0.35); }
+.pill.bad { color: var(--red); border-color: rgba(248,113,113,0.35); }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+}
+
+/* Live Virtual Wall Card */
+.sim-card {
+  background: linear-gradient(180deg, #121a26, #0d131d);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+}
+.bezel {
+  background: #05070a;
+  border: 3px solid #222d3d;
+  border-radius: 12px;
+  padding: 10px;
+  max-width: 720px;
+  margin: 0 auto 14px;
+  box-shadow: inset 0 0 24px rgba(0,0,0,0.9);
+}
+#ledWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  background: #000;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#ledCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.sim-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+.sim-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Tabs */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.tab {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.tab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+.tab.active {
+  color: #07121e;
+  background: var(--accent);
+}
+.pane { display: none; }
+.pane.active { display: block; }
+
+/* Cards & Grids */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card h2 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+.hint {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  flex: 1 1 140px;
+}
+input[type="text"], input[type="number"], input[type="time"], select, textarea {
+  background: #0d1420;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.92rem;
+  font-family: inherit;
+  width: 100%;
+}
+textarea { min-height: 76px; resize: vertical; }
+input[type="color"] {
+  width: 44px; height: 34px; padding: 2px; border-radius: 7px;
+  border: 1px solid var(--border); background: #0d1420; cursor: pointer;
+}
+input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  user-select: none;
+}
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+button, .btn {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+button:hover { background: #233046; border-color: #3a4f6d; }
+button.primary { background: var(--accent); color: #07121e; border-color: var(--accent); }
+button.primary:hover { background: #60ccfa; }
+button.danger { color: var(--red); border-color: rgba(248,113,113,0.4); }
+button.danger:hover { background: rgba(248,113,113,0.12); }
+button.sm { padding: 5px 9px; font-size: 0.78rem; }
+
+/* Lists & Gallery */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 8px;
+}
+.quick-btn {
+  text-align: left;
+  padding: 11px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.quick-btn strong { display: block; font-size: 0.92rem; }
+.quick-btn span { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+.quick-btn.is-now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+.list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.media-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.media-card.active { border-color: var(--accent); }
+.media-card img {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  display: block;
+  background: #000;
+  image-rendering: pixelated;
+}
+.media-meta { padding: 9px 10px; font-size: 0.82rem; }
+.media-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-sub { color: var(--muted); font-size: 0.75rem; margin: 2px 0 8px; }
+.log-list {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.79rem;
+  color: var(--muted);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.log-list div { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+.toast {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  background: #172334;
+  border: 1px solid var(--accent);
+  color: var(--text);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: all 0.2s ease;
+  z-index: 50;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.banner {
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  margin-bottom: 12px;
+  background: rgba(251,191,36,0.1);
+  border: 1px solid rgba(251,191,36,0.35);
+  color: #fde68a;
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>FlightWall Studio</h1>
+      <span id="serverPill" class="pill"><span class="dot"></span>Connecting...</span>
+      <span id="wallPill" class="pill"><span class="dot"></span>Simulator Only</span>
+    </div>
+    <label class="check" style="font-size:0.82rem;color:var(--muted)">
+      <input type="checkbox" id="ledDotsToggle" checked> LED dot look
+    </label>
+  </header>
+
+  <!-- Always-visible 128x64 Virtual Wall -->
+  <section class="sim-card">
+    <div class="bezel">
+      <div id="ledWrap">
+        <canvas id="ledCanvas"></canvas>
+      </div>
+    </div>
+    <div class="sim-bar">
+      <div class="sim-info">
+        <strong id="nowLabel">Loading...</strong>
+        <span id="nowTimer" class="pill">--s</span>
+        <span id="quietPill" class="pill warn" style="display:none">Quiet Hours (Wall Dark)</span>
+      </div>
+      <div class="sim-controls">
+        <button id="pauseBtn" onclick="control('toggle_pause')">Pause</button>
+        <button onclick="control('next')">Next Screen</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted)">
+          Brightness
+          <input id="brightRange" type="range" min="5" max="100" value="75" style="width:90px">
+          <span id="brightVal">75%</span>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <!-- Simple Navigation Tabs -->
+  <nav class="tabs">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="clock">Clock</button>
+    <button class="tab" data-tab="messages">Messages</button>
+    <button class="tab" data-tab="images">Images &amp; GIFs</button>
+    <button class="tab" data-tab="video">Video Clips</button>
+    <button class="tab" data-tab="flights">Flights</button>
+    <button class="tab" data-tab="playlist">Playlist</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <!-- OVERVIEW TAB -->
+  <section id="tab-overview" class="pane active">
+    <div class="grid">
+      <div class="card">
+        <h2>Quick Show</h2>
+        <p class="hint">Click any screen to show it immediately on the wall.</p>
+        <div id="quickGrid" class="quick-grid"></div>
+      </div>
+      <div class="card">
+        <h2>Status &amp; Recent Activity</h2>
+        <p class="hint" id="wallDetails">No physical FlightWall Mini connected yet — running in browser simulator mode.</p>
+        <div id="eventLog" class="log-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CLOCK TAB -->
+  <section id="tab-clock" class="pane">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h2>Clock &amp; Date Settings</h2>
+          <p class="hint">Customize how your clock looks on the 128x64 LED wall.</p>
+        </div>
+        <button class="primary" onclick="showNow('clock')">Show Clock Now</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="clk24h"> 24-hour clock</label>
+        <label class="check"><input type="checkbox" id="clkDate"> Show date</label>
+        <label class="check"><input type="checkbox" id="clkBar"> Show seconds progress bar</label>
+      </div>
+      <div class="row">
+        <label class="field" style="flex:0 0 auto">Time Color <input type="color" id="clkColor" value="#ffffff"></label>
+        <label class="field" style="flex:0 0 auto">Accent Color <input type="color" id="clkAccent" value="#5ac3ff"></label>
+      </div>
+      <button class="primary" onclick="saveClock()">Save Clock</button>
+    </div>
+  </section>
+
+  <!-- MESSAGES TAB -->
+  <section id="tab-messages" class="pane">
+    <div class="grid">
+      <div class="card">
+        <h2>Create or Edit Message</h2>
+        <p class="hint">Type an announcement and watch the virtual wall update live.</p>
+        <input type="hidden" id="msgId">
+        <div class="row">
+          <label class="field">Header Title (optional)
+            <input type="text" id="msgTitle" placeholder="e.g. WELCOME HOME" maxlength="32">
+          </label>
+          <label class="field">Style
+            <select id="msgMode">
+              <option value="static">Static (Auto-wrap)</option>
+              <option value="scroll">Scrolling Ticker</option>
+              <option value="pages">Alternating Pages</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label class="field">Message Text
+            <textarea id="msgText" placeholder="Write your message here..."></textarea>
+          </label>
+        </div>
+        <div class="row">
+          <label class="field">Alignment
+            <select id="msgAlign">
+              <option value="center">Center</option>
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+            </select>
+          </label>
+          <label class="field">Scroll Speed (<span id="msgSpeedVal">30</span>)
+            <input type="range" id="msgSpeed" min="12" max="65" value="30">
+          </label>
+        </div>
+        <div class="row">
+          <label class="field" style="flex:0 0 auto">Text <input type="color" id="msgColor" value="#ffffff"></label>
+          <label class="field" style="flex:0 0 auto">Accent <input type="color" id="msgAccent" value="#ffaa14"></label>
+          <label class="check"><input type="checkbox" id="msgBorder" checked> Frame border</label>
+        </div>
+        <div class="row">
+          <button class="primary" onclick="saveMessage()">Save &amp; Show Now</button>
+          <button onclick="clearMessageForm()">New Blank Message</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between">
+          <h2>Saved Messages</h2>
+          <label class="check" style="font-size:0.82rem"><input type="checkbox" id="msgCycle" onchange="toggleMsgCycle()"> Cycle all</label>
+        </div>
+        <p class="hint">Click Show to display a saved message immediately.</p>
+        <div id="msgList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- IMAGES TAB -->
+  <section id="tab-images" class="pane">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h2>Images &amp; Animated GIFs</h2>
+          <p class="hint">Upload PNG, JPG, WebP, or animated GIFs. Automatically resized to 128x64 LEDs.</p>
+        </div>
+        <button class="primary" onclick="showNow('images')">Show Images Now</button>
+      </div>
+      <div class="row">
+        <input type="file" id="imgFile" accept="image/*">
+        <select id="imgFit" style="max-width:170px">
+          <option value="cover">Fill &amp; Crop (Cover)</option>
+          <option value="contain">Fit Whole Image (Contain)</option>
+        </select>
+        <button class="primary" onclick="uploadImage()">Upload Image</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="imgSlideshow" onchange="saveImagePrefs()"> Slideshow through all images</label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.85rem;color:var(--muted)">
+          Seconds per slide:
+          <input type="number" id="imgSlideSec" min="3" max="60" value="8" style="width:72px" onchange="saveImagePrefs()">
+        </label>
+      </div>
+      <div id="imageGallery" class="media-grid"></div>
+    </div>
+  </section>
+
+  <!-- VIDEO TAB -->
+  <section id="tab-video" class="pane">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h2>Short Video Clips (Video-to-Display)</h2>
+          <p class="hint">Converts short video clips into smooth 128x64 LED frame sequences (max 12 seconds, 25 MB).</p>
+        </div>
+        <button class="primary" onclick="showNow('video')">Show Video Now</button>
+      </div>
+      <div id="ffmpegWarn" class="banner" style="display:none">
+        <strong>ffmpeg not detected:</strong> Install <code>ffmpeg</code> on this computer (or run FlightWall Studio with Docker) to enable video conversion.
+      </div>
+      <div class="row">
+        <label class="field" style="flex:2 1 220px">Video File (MP4, MOV, WebM)
+          <input type="file" id="vidFile" accept="video/*">
+        </label>
+        <label class="field">Start (sec)
+          <input type="number" id="vidStart" min="0" step="0.5" value="0">
+        </label>
+        <label class="field">Length (1-12s)
+          <input type="number" id="vidDur" min="1" max="12" step="0.5" value="6">
+        </label>
+        <label class="field">FPS (4-12)
+          <input type="number" id="vidFps" min="4" max="12" value="8">
+        </label>
+        <label class="field">Fit
+          <select id="vidFit">
+            <option value="cover">Fill &amp; Crop</option>
+            <option value="contain">Fit Inside</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <button id="vidUploadBtn" class="primary" onclick="uploadVideo()">Convert &amp; Preview Clip</button>
+        <label class="check"><input type="checkbox" id="vidLoop" checked onchange="saveVideoPrefs()"> Loop clip</label>
+      </div>
+      <div id="videoGallery" class="media-grid"></div>
+    </div>
+  </section>
+
+  <!-- FLIGHTS TAB -->
+  <section id="tab-flights" class="pane">
+    <div class="grid">
+      <div class="card">
+        <div class="row-between">
+          <h2>Flight Radar Settings</h2>
+          <div class="row" style="margin:0">
+            <button class="sm primary" onclick="showNow('flights')">Show Cards</button>
+            <button class="sm" onclick="showNow('radar')">Show Radar</button>
+          </div>
+        </div>
+        <p class="hint">Uses free <strong>adsb.fi</strong> live data (no API key needed) or built-in Demo Mode.</p>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="fltDemo"> Use Demo Mode (sample planes for testing)</label>
+        </div>
+        <div class="row">
+          <label class="field">Latitude <input type="number" id="fltLat" step="0.0001"></label>
+          <label class="field">Longitude <input type="number" id="fltLon" step="0.0001"></label>
+          <label class="field">Radius (miles) <input type="number" id="fltRadius" min="2" max="80"></label>
+        </div>
+        <div class="row">
+          <label class="field">Tracked Flights (comma separated)
+            <input type="text" id="fltTracked" placeholder="e.g. UAL123, DAL402">
+          </label>
+        </div>
+        <div class="row">
+          <label class="field">Filter Airline / Callsign
+            <input type="text" id="fltFilter" placeholder="Optional, e.g. UAL or JFK">
+          </label>
+          <label class="field">Min Alt (ft) <input type="number" id="fltMinAlt" step="500"></label>
+          <label class="field">Max Alt (ft) <input type="number" id="fltMaxAlt" step="500"></label>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="fltMil"> Military only</label>
+          <label class="check"><input type="checkbox" id="fldRoute"> Route</label>
+          <label class="check"><input type="checkbox" id="fldAlt"> Altitude</label>
+          <label class="check"><input type="checkbox" id="fldSpd"> Speed</label>
+          <label class="check"><input type="checkbox" id="fldDist"> Distance</label>
+        </div>
+        <div class="row">
+          <button class="primary" onclick="saveFlights()">Save Flight Settings</button>
+          <button onclick="control('refresh_flights')">Refresh Now</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Currently Tracked / Nearby</h2>
+        <p class="hint" id="fltStatusLine">Loading radar...</p>
+        <div id="planeList"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PLAYLIST TAB -->
+  <section id="tab-playlist" class="pane">
+    <div class="card">
+      <div class="row-between">
+        <div>
+          <h2>Screen Playlist &amp; Order</h2>
+          <p class="hint">Turn screens on or off, set how many seconds each stays visible, and adjust their order.</p>
+        </div>
+        <button class="primary" onclick="savePlaylist()">Save Playlist</button>
+      </div>
+      <div id="playlistRows"></div>
+    </div>
+  </section>
+
+  <!-- SETTINGS TAB -->
+  <section id="tab-settings" class="pane">
+    <div class="grid">
+      <div class="card">
+        <h2>Display &amp; Quiet Hours</h2>
+        <p class="hint">Quiet Hours turns the physical LED wall dark overnight while keeping this browser preview live.</p>
+        <div class="row">
+          <label class="field">Screen Transition
+            <select id="setTransition">
+              <option value="slide">Smooth Slide Up</option>
+              <option value="cut">Instant Cut</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <label class="check"><input type="checkbox" id="setQuiet"> Enable Quiet Hours</label>
+        </div>
+        <div class="row">
+          <label class="field">Turn Off At <input type="time" id="setQuietStart" value="23:00"></label>
+          <label class="field">Turn On At <input type="time" id="setQuietEnd" value="07:00"></label>
+        </div>
+        <button class="primary" onclick="saveGeneralSettings()">Save Display Settings</button>
+      </div>
+
+      <div class="card">
+        <h2>Connecting a Real FlightWall Mini</h2>
+        <p class="hint">FlightWall Studio already speaks the exact <code>flightwall-mini</code> protocol on port <strong>8770</strong>.</p>
+        <ul style="margin:0;padding-left:18px;font-size:0.86rem;color:var(--muted)">
+          <li><strong>Wall endpoint:</strong> <code>GET /wall</code> &amp; <code>GET /alive</code> (128x64 RGB565 delta frames)</li>
+          <li><strong>No reflashing needed</strong> for new screens, messages, images, or video clips once compatible firmware is installed.</li>
+          <li><strong>Hardware note:</strong> Check your exact FlightWall Mini board revision before flashing firmware (tested on fixed-cable HD-WF2 V7.2 / ESP32-S3).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = null;
+let lastFrameBuf = null;
+let hydrated = false;
+let playlistDraft = [];
+
+// ---- 128x64 LED Simulator ----
+const ledCanvas = $("ledCanvas");
+const ctx = ledCanvas.getContext("2d");
+const off = document.createElement("canvas");
+off.width = 128; off.height = 64;
+const offCtx = off.getContext("2d");
+const imgData = offCtx.createImageData(128, 64);
+let dotMask = null;
+
+function resizeCanvas() {
+  const wrap = $("ledWrap");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(256, Math.round(wrap.clientWidth * dpr));
+  const h = Math.round(w / 2);
+  if (ledCanvas.width === w && ledCanvas.height === h) return;
+  ledCanvas.width = w;
+  ledCanvas.height = h;
+  // Build crisp LED dot grid mask
+  const cw = w / 128, ch = h / 64;
+  const tile = document.createElement("canvas");
+  tile.width = Math.max(2, Math.round(cw));
+  tile.height = Math.max(2, Math.round(ch));
+  const tctx = tile.getContext("2d");
+  tctx.fillStyle = "rgba(0,0,0,0.42)";
+  tctx.fillRect(0, 0, tile.width, tile.height);
+  tctx.globalCompositeOperation = "destination-out";
+  tctx.beginPath();
+  tctx.arc(tile.width / 2, tile.height / 2, Math.min(tile.width, tile.height) * 0.42, 0, Math.PI * 2);
+  tctx.fill();
+  dotMask = ctx.createPattern(tile, "repeat");
+  if (lastFrameBuf) paintFrame(lastFrameBuf);
+}
+
+function paintFrame(buf) {
+  lastFrameBuf = buf;
+  const v = new Uint8Array(buf);
+  const p = imgData.data;
+  for (let i = 0, j = 0; i < v.length; i += 2, j += 4) {
+    const n = v[i] | (v[i + 1] << 8);
+    const r = (n >> 11) & 31, g = (n >> 5) & 63, b = n & 31;
+    p[j]     = Math.max(10, Math.round(r * 255 / 31));
+    p[j + 1] = Math.max(11, Math.round(g * 255 / 63));
+    p[j + 2] = Math.max(14, Math.round(b * 255 / 31));
+    p[j + 3] = 255;
+  }
+  offCtx.putImageData(imgData, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.globalCompositeOperation = "copy";
+  ctx.drawImage(off, 0, 0, ledCanvas.width, ledCanvas.height);
+  if ($("ledDotsToggle").checked && dotMask) {
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = dotMask;
+    ctx.fillRect(0, 0, ledCanvas.width, ledCanvas.height);
+  }
+}
+
+new ResizeObserver(resizeCanvas).observe($("ledWrap"));
+$("ledDotsToggle").addEventListener("change", () => { if (lastFrameBuf) paintFrame(lastFrameBuf); });
+
+// ---- Tabs ----
+document.querySelectorAll(".tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".pane").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    $("tab-" + btn.dataset.tab).classList.add("active");
+  });
+});
+
+// ---- API Helper & Toast ----
+let toastTimer = null;
+function toast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.borderColor = isErr ? "var(--red)" : "var(--accent)";
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+}
+
+async function api(url, method = "GET", body = null) {
+  const opts = { method, headers: { "X-Studio": "1" } };
+  if (body instanceof FormData) {
+    opts.body = body;
+  } else if (body !== null) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    toast(data.error || "Request failed", true);
+    throw new Error(data.error || "Request failed");
+  }
+  if (data && data.active) applyState(data);
+  return data;
+}
+
+// ---- WebSocket Live Connection ----
+let retryMs = 1000;
+function connectWS() {
+  const proto = location.protocol === "https:" ? "wss://" : "ws://";
+  const ws = new WebSocket(proto + location.host + "/ws");
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    retryMs = 1000;
+    $("serverPill").className = "pill ok";
+    $("serverPill").innerHTML = '<span class="dot"></span>Server Online';
+  };
+  ws.onmessage = e => {
+    if (typeof e.data === "string") applyState(JSON.parse(e.data));
+    else { resizeCanvas(); paintFrame(e.data); }
+  };
+  ws.onclose = () => {
+    $("serverPill").className = "pill bad";
+    $("serverPill").innerHTML = '<span class="dot"></span>Reconnecting...';
+    setTimeout(connectWS, retryMs);
+    retryMs = Math.min(10000, retryMs * 1.6);
+  };
+}
+
+// ---- UI Rendering ----
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+}
+
+function applyState(s) {
+  state = s;
+  // Top status
+  $("nowLabel").textContent = "Now Playing: " + s.active.label + (s.active.override ? " (Manual)" : "");
+  $("nowTimer").textContent = s.active.paused ? "Pinned" : Math.ceil(s.active.remaining) + "s left";
+  $("pauseBtn").textContent = s.active.paused ? "Resume" : "Pause";
+  $("quietPill").style.display = s.quiet_active ? "inline-flex" : "none";
+  $("ffmpegWarn").style.display = s.ffmpeg_available ? "none" : "block";
+
+  if (s.walls.length > 0) {
+    $("wallPill").className = "pill ok";
+    $("wallPill").innerHTML = `<span class="dot"></span>${s.walls.length} Wall Connected`;
+    $("wallDetails").textContent = s.walls.map(w => `Wall ${w.id} (v${w.version || "?"}, Wi-Fi ${w.signal} dBm)`).join(" • ");
+  } else {
+    $("wallPill").className = "pill warn";
+    $("wallPill").innerHTML = '<span class="dot"></span>Simulator Only';
+    $("wallDetails").textContent = "No physical FlightWall Mini connected yet — running in live browser simulator mode.";
+  }
+
+  // Brightness
+  if (document.activeElement !== $("brightRange")) {
+    $("brightRange").value = s.settings.brightness;
+    $("brightVal").textContent = s.settings.brightness + "%";
+  }
+
+  // Quick Show buttons
+  $("quickGrid").innerHTML = s.screens.map(sc => `
+    <button class="quick-btn ${sc.id === s.active.id ? "is-now" : ""}" onclick="showNow('${sc.id}')">
+      <strong>${esc(sc.label)}</strong>
+      <span>${esc(sc.desc)}</span>
+    </button>
+  `).join("");
+
+  // Event log
+  $("eventLog").innerHTML = (s.events || []).map(ev =>
+    `<div><span style="color:var(--accent)">${esc(ev.time)}</span> ${esc(ev.text)}</div>`
+  ).join("") || "<div>No events yet.</div>";
+
+  // Saved Messages list
+  const msgs = s.settings.messages.items || [];
+  const activeMsg = s.settings.messages.active_id;
+  $("msgCycle").checked = !!s.settings.messages.cycle;
+  $("msgList").innerHTML = msgs.map(m => `
+    <div class="list-item" style="${m.id === activeMsg ? "border-color:var(--accent)" : ""}">
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:600">${esc(m.title || "(No title)")} <span class="pill" style="font-size:0.7rem;padding:2px 7px">${esc(m.mode)}</span></div>
+        <div style="font-size:0.82rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.text)}</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="sm primary" onclick="activateMessage('${m.id}')">Show</button>
+        <button class="sm" onclick="editMessage('${m.id}')">Edit</button>
+        <button class="sm danger" onclick="deleteMessage('${m.id}')">Delete</button>
+      </div>
+    </div>
+  `).join("") || '<p class="hint">No saved messages yet.</p>';
+
+  // Images gallery
+  const activeImg = s.settings.images.active_id;
+  $("imgSlideshow").checked = !!s.settings.images.slideshow;
+  if (document.activeElement !== $("imgSlideSec")) $("imgSlideSec").value = s.settings.images.slide_seconds || 8;
+  $("imageGallery").innerHTML = (s.media.images || []).map(im => `
+    <div class="media-card ${im.id === activeImg ? "active" : ""}">
+      <img src="/api/media/image/${im.id}/thumb" alt="${esc(im.name)}">
+      <div class="media-meta">
+        <div class="media-name">${esc(im.name)}</div>
+        <div class="media-sub">${im.animated ? `GIF (${im.frames} frames)` : "Static"} • ${esc(im.fit)}</div>
+        <div style="display:flex;gap:6px">
+          <button class="sm primary" onclick="selectImage('${im.id}')">Show</button>
+          <button class="sm danger" onclick="deleteImage('${im.id}')">Delete</button>
+        </div>
+      </div>
+    </div>
+  `).join("") || '<p class="hint" style="margin-top:10px">No images uploaded yet.</p>';
+
+  // Videos gallery
+  const activeVid = s.settings.video.active_id;
+  $("vidLoop").checked = !!s.settings.video.loop;
+  $("videoGallery").innerHTML = (s.media.videos || []).map(v => `
+    <div class="media-card ${v.id === activeVid ? "active" : ""}">
+      <img src="/api/media/video/${v.id}/thumb" alt="${esc(v.name)}">
+      <div class="media-meta">
+        <div class="media-name">${esc(v.name)}</div>
+        <div class="media-sub">${v.duration}s • ${v.fps} fps • ${v.frames} frames</div>
+        <div style="display:flex;gap:6px">
+          <button class="sm primary" onclick="selectVideo('${v.id}')">Play</button>
+          <button class="sm danger" onclick="deleteVideo('${v.id}')">Delete</button>
+        </div>
+      </div>
+    </div>
+  `).join("") || '<p class="hint" style="margin-top:10px">No video clips converted yet.</p>';
+
+  // Live flights list
+  const fst = s.flights.status;
+  $("fltStatusLine").textContent = fst.mode === "demo"
+    ? `Demo Mode active — showing ${fst.count} sample planes.`
+    : (fst.error ? `Error: ${fst.error}` : `Live via adsb.fi — ${fst.count} aircraft in range (${fst.age_sec ?? "?"}s ago).`);
+  $("planeList").innerHTML = (s.flights.planes || []).map(p => `
+    <div class="list-item">
+      <div>
+        <strong>${esc(p.callsign)}</strong>
+        ${p.tracked ? '<span class="pill warn" style="padding:1px 6px;font-size:0.7rem">TRACKED</span>' : ""}
+        ${p.military ? '<span class="pill bad" style="padding:1px 6px;font-size:0.7rem">MIL</span>' : ""}
+        <div style="font-size:0.8rem;color:var(--muted)">
+          ${esc(p.from && p.to ? `${p.from} -> ${p.to}` : (p.airline || "Nearby aircraft"))} • ${esc(p.aircraft || "")}
+        </div>
+      </div>
+      <div style="text-align:right;font-size:0.82rem">
+        <div>${(p.alt || 0).toLocaleString()} ft</div>
+        <div style="color:var(--muted)">${p.speed || 0} mph • ${p.miles} mi</div>
+      </div>
+    </div>
+  `).join("") || '<p class="hint">No aircraft match your current filters.</p>';
+
+  // Hydrate form inputs once on load (so typing isn't overwritten)
+  if (!hydrated) {
+    hydrated = true;
+    const clk = s.settings.clock;
+    $("clk24h").checked = !!clk.format_24h;
+    $("clkDate").checked = !!clk.show_date;
+    $("clkBar").checked = !!clk.show_seconds_bar;
+    $("clkColor").value = clk.color || "#ffffff";
+    $("clkAccent").value = clk.accent || "#5ac3ff";
+
+    const flt = s.settings.flights;
+    $("fltDemo").checked = !!flt.demo_mode;
+    $("fltLat").value = flt.lat;
+    $("fltLon").value = flt.lon;
+    $("fltRadius").value = flt.radius_miles;
+    $("fltTracked").value = (flt.tracked || []).join(", ");
+    $("fltFilter").value = flt.airline_filter || "";
+    $("fltMinAlt").value = flt.min_alt || 0;
+    $("fltMaxAlt").value = flt.max_alt || 50000;
+    $("fltMil").checked = !!flt.military_only;
+    $("fldRoute").checked = flt.fields?.route !== false;
+    $("fldAlt").checked = flt.fields?.altitude !== false;
+    $("fldSpd").checked = flt.fields?.speed !== false;
+    $("fldDist").checked = flt.fields?.distance !== false;
+
+    $("setTransition").value = s.settings.transition || "slide";
+    $("setQuiet").checked = !!s.settings.quiet_hours?.enabled;
+    $("setQuietStart").value = s.settings.quiet_hours?.start || "23:00";
+    $("setQuietEnd").value = s.settings.quiet_hours?.end || "07:00";
+
+    playlistDraft = JSON.parse(JSON.stringify(s.settings.playlist || []));
+    renderPlaylistEditor();
+  }
+}
+
+function renderPlaylistEditor() {
+  const labels = Object.fromEntries((state?.screens || []).map(x => [x.id, x.label]));
+  $("playlistRows").innerHTML = playlistDraft.map((item, idx) => `
+    <div class="list-item">
+      <label class="check" style="min-width:160px">
+        <input type="checkbox" ${item.enabled ? "checked" : ""} onchange="playlistDraft[${idx}].enabled=this.checked">
+        <strong>${esc(labels[item.id] || item.id)}</strong>
+      </label>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:0.82rem;color:var(--muted)">Seconds:</span>
+        <input type="number" min="4" max="120" value="${item.duration}" style="width:72px" onchange="playlistDraft[${idx}].duration=Number(this.value)||12">
+        <button class="sm" onclick="movePlaylist(${idx}, -1)" ${idx === 0 ? "disabled" : ""}>Up</button>
+        <button class="sm" onclick="movePlaylist(${idx}, 1)" ${idx === playlistDraft.length - 1 ? "disabled" : ""}>Down</button>
+        <button class="sm" onclick="showNow('${item.id}')">Test</button>
+      </div>
+    </div>
+  `).join("");
+}
+
+function movePlaylist(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= playlistDraft.length) return;
+  [playlistDraft[idx], playlistDraft[target]] = [playlistDraft[target], playlistDraft[idx]];
+  renderPlaylistEditor();
+}
+
+// ---- Actions ----
+async function showNow(id) { await api("/api/show/" + id, "POST", { duration: 20 }); toast("Showing " + id); }
+async function control(action) { await api("/api/control", "POST", { action }); }
+
+let brightTimer = null;
+$("brightRange").addEventListener("input", e => {
+  $("brightVal").textContent = e.target.value + "%";
+  clearTimeout(brightTimer);
+  brightTimer = setTimeout(() => api("/api/settings", "POST", { brightness: Number(e.target.value) }), 180);
+});
+$("msgSpeed").addEventListener("input", e => { $("msgSpeedVal").textContent = e.target.value; });
+
+async function saveClock() {
+  await api("/api/settings", "POST", {
+    clock: {
+      format_24h: $("clk24h").checked,
+      show_date: $("clkDate").checked,
+      show_seconds_bar: $("clkBar").checked,
+      color: $("clkColor").value,
+      accent: $("clkAccent").value,
+    }
+  });
+  toast("Clock saved");
+}
+
+function editMessage(id) {
+  const m = (state.settings.messages.items || []).find(x => x.id === id);
+  if (!m) return;
+  $("msgId").value = m.id;
+  $("msgTitle").value = m.title || "";
+  $("msgText").value = m.text || "";
+  $("msgMode").value = m.mode || "static";
+  $("msgAlign").value = m.align || "center";
+  $("msgSpeed").value = m.speed || 30;
+  $("msgSpeedVal").textContent = m.speed || 30;
+  $("msgColor").value = m.color || "#ffffff";
+  $("msgAccent").value = m.accent || "#ffaa14";
+  $("msgBorder").checked = m.border !== false;
+}
+
+function clearMessageForm() {
+  $("msgId").value = "";
+  $("msgTitle").value = "";
+  $("msgText").value = "";
+  $("msgMode").value = "static";
+}
+
+async function saveMessage() {
+  await api("/api/messages", "POST", {
+    id: $("msgId").value || undefined,
+    title: $("msgTitle").value,
+    text: $("msgText").value,
+    mode: $("msgMode").value,
+    align: $("msgAlign").value,
+    speed: Number($("msgSpeed").value),
+    color: $("msgColor").value,
+    accent: $("msgAccent").value,
+    border: $("msgBorder").checked,
+    show_now: true,
+  });
+  toast("Message saved & live");
+}
+
+async function activateMessage(id) {
+  await api("/api/settings", "POST", { messages: { active_id: id, cycle: false } });
+  await showNow("messages");
+}
+async function deleteMessage(id) { await api("/api/messages/" + id, "DELETE"); toast("Message deleted"); }
+async function toggleMsgCycle() { await api("/api/settings", "POST", { messages: { cycle: $("msgCycle").checked } }); }
+
+async function uploadImage() {
+  const file = $("imgFile").files[0];
+  if (!file) return toast("Pick an image file first", true);
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("fit", $("imgFit").value);
+  toast("Uploading image...");
+  await api("/api/media/image", "POST", fd);
+  $("imgFile").value = "";
+  toast("Image uploaded & live!");
+}
+async function selectImage(id) {
+  await api("/api/settings", "POST", { images: { active_id: id, slideshow: false } });
+  await showNow("images");
+}
+async function deleteImage(id) { await api("/api/media/image/" + id, "DELETE"); toast("Image deleted"); }
+async function saveImagePrefs() {
+  await api("/api/settings", "POST", {
+    images: { slideshow: $("imgSlideshow").checked, slide_seconds: Number($("imgSlideSec").value) || 8 }
+  });
+}
+
+async function uploadVideo() {
+  const file = $("vidFile").files[0];
+  if (!file) return toast("Pick a short video file first", true);
+  const btn = $("vidUploadBtn");
+  btn.disabled = true;
+  btn.textContent = "Converting...";
+  const fd = new FormData();
+  fd.append("file", file);
+  fd.append("start", $("vidStart").value || "0");
+  fd.append("duration", $("vidDur").value || "6");
+  fd.append("fps", $("vidFps").value || "8");
+  fd.append("fit", $("vidFit").value);
+  try {
+    await api("/api/media/video", "POST", fd);
+    $("vidFile").value = "";
+    toast("Video converted & playing!");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Convert & Preview Clip";
+  }
+}
+async function selectVideo(id) {
+  await api("/api/settings", "POST", { video: { active_id: id } });
+  await showNow("video");
+}
+async function deleteVideo(id) { await api("/api/media/video/" + id, "DELETE"); toast("Video deleted"); }
+async function saveVideoPrefs() { await api("/api/settings", "POST", { video: { loop: $("vidLoop").checked } }); }
+
+async function saveFlights() {
+  const tracked = $("fltTracked").value.split(",").map(x => x.trim().toUpperCase()).filter(Boolean);
+  await api("/api/settings", "POST", {
+    flights: {
+      demo_mode: $("fltDemo").checked,
+      lat: Number($("fltLat").value) || 40.6892,
+      lon: Number($("fltLon").value) || -74.0445,
+      radius_miles: Number($("fltRadius").value) || 15,
+      tracked,
+      airline_filter: $("fltFilter").value.trim(),
+      min_alt: Number($("fltMinAlt").value) || 0,
+      max_alt: Number($("fltMaxAlt").value) || 50000,
+      military_only: $("fltMil").checked,
+      fields: {
+        route: $("fldRoute").checked,
+        aircraft: true,
+        altitude: $("fldAlt").checked,
+        speed: $("fldSpd").checked,
+        distance: $("fldDist").checked,
+      }
+    }
+  });
+  toast("Flight settings saved");
+}
+
+async function savePlaylist() {
+  await api("/api/settings", "POST", { playlist: playlistDraft });
+  toast("Playlist updated");
+}
+
+async function saveGeneralSettings() {
+  await api("/api/settings", "POST", {
+    transition: $("setTransition").value,
+    quiet_hours: {
+      enabled: $("setQuiet").checked,
+      start: $("setQuietStart").value || "23:00",
+      end: $("setQuietEnd").value || "07:00",
+    }
+  });
+  toast("Display settings saved");
+}
+
+resizeCanvas();
+connectWS();
+</script>
+</body>
+</html>
