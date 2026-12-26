@@ -1,7 +1,6 @@
 """128x64 LED matrix renderers for flight cards and mini radar."""
 from app.canvas import (
     AMBER,
-    BLUE,
     CYAN,
     DIM,
     GREEN,
@@ -16,6 +15,8 @@ from app.canvas import (
     YELLOW,
     Canvas,
 )
+
+BLUE = (64, 140, 255)
 
 
 def _source_label(status: dict | None) -> str:
