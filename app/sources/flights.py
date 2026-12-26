@@ -1,11 +1,15 @@
-"""Overhead flight data via free adsb.fi + adsbdb route lookup, plus built-in Demo Mode."""
+"""Overhead flight data via free adsb.fi + position-verified routes (adsb.lol & adsbdb)."""
 import asyncio
 import math
 import re
 import time
 
+import aiohttp
+
 ADSB_API = "https://opendata.adsb.fi/api"
+ROUTESET_API = "https://api.adsb.lol/api/0/routeset"
 ROUTE_API = "https://api.adsbdb.com/v0"
+CACHE_TTL = 1800  # 30 minutes
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -24,8 +28,39 @@ def compass_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     return (math.degrees(math.atan2(x, y)) + 360) % 360
 
 
+def angle_diff(a: float, b: float) -> float:
+    d = abs(a - b) % 360.0
+    return 360.0 - d if d > 180.0 else d
+
+
+def route_fits_plane(plat: float, plon: float, track, alt, vrate, olat, olon, dlat, dlon) -> bool:
+    """Reject stale, reversed, or wrong-leg routes that disagree with the aircraft's live position."""
+    if None in (olat, olon, dlat, dlon):
+        return False
+    olat, olon, dlat, dlon = float(olat), float(olon), float(dlat), float(dlon)
+    total = haversine_miles(olat, olon, dlat, dlon)
+    if total < 15.0:
+        return False
+    d_orig = haversine_miles(olat, olon, plat, plon)
+    d_dest = haversine_miles(plat, plon, dlat, dlon)
+    # Plane must lie reasonably along the corridor between origin and destination
+    if (d_orig + d_dest) > (total * 1.35 + 80.0):
+        return False
+    # En-route heading check (skip very close to airports where SID/STAR turns happen)
+    if track is not None and d_orig > 15.0 and d_dest > 15.0:
+        to_dest = compass_bearing(plat, plon, dlat, dlon)
+        if angle_diff(float(track), to_dest) > 75.0:
+            return False
+    # Climb/descent check near endpoints to catch reversed return legs
+    if vrate is not None and alt is not None and alt < 12000:
+        if d_dest < 18.0 and d_orig > 30.0 and vrate > 700:
+            return False
+        if d_orig < 18.0 and d_dest > 30.0 and vrate < -700:
+            return False
+    return True
+
+
 def demo_planes(now: float, radius: float = 15.0) -> list[dict]:
-    """Smoothly moving sample flights so users can preview without live radar."""
     t = now / 18.0
     samples = [
         {"hex": "demo01", "callsign": "UAL123", "airline": "United", "aircraft": "B738", "from": "EWR", "to": "LAX", "alt": 14200, "speed": 345, "track": 265, "base_dist": 3.4, "base_bearing": 42, "military": False, "tracked": True},
@@ -53,7 +88,7 @@ class FlightSource:
         self.last_ok: float = 0.0
         self.error: str = ""
         self.source_label: str = "Demo"
-        self._routes: dict[str, dict | None] = {}
+        self._routes: dict[tuple, tuple[float, dict | None]] = {}
         self._refresh_event = asyncio.Event()
 
     def trigger_refresh(self):
@@ -100,29 +135,85 @@ class FlightSource:
             "error": "" if demo else self.error,
         }
 
-    async def _lookup_route(self, session, callsign: str) -> dict | None:
-        if callsign in self._routes:
-            return self._routes[callsign]
+    def _cache_get(self, key: tuple):
+        entry = self._routes.get(key)
+        if entry and (time.time() - entry[0]) < CACHE_TTL:
+            return True, entry[1]
+        return False, None
+
+    def _cache_put(self, key: tuple, val: dict | None):
         if len(self._routes) > 400:
             self._routes.clear()
+        self._routes[key] = (time.time(), val)
+
+    async def _lookup_routeset(self, session, items: list[tuple]) -> dict[str, dict]:
+        """Batched position-aware lookup via adsb.lol routeset."""
+        found: dict[str, dict] = {}
+        if not items:
+            return found
+        payload = {
+            "planes": [
+                {"callsign": p["callsign"], "lat": round(plat, 2), "lng": round(plon, 2)}
+                for p, plat, plon, _ in items
+            ]
+        }
         try:
-            async with session.get(f"{ROUTE_API}/callsign/{callsign}", timeout=6) as resp:
+            async with session.post(ROUTESET_API, json=payload, timeout=aiohttp.ClientTimeout(total=6)) as resp:
                 if resp.status != 200:
-                    self._routes[callsign] = None
+                    return found
+                rows = await resp.json()
+        except Exception:
+            return found
+
+        by_cs = {p["callsign"]: (p, plat, plon, vrate) for p, plat, plon, vrate in items}
+        for row in (rows if isinstance(rows, list) else []):
+            cs = str(row.get("callsign") or "").strip().upper()
+            if cs not in by_cs or row.get("plausible") == 0:
+                continue
+            p, plat, plon, vrate = by_cs[cs]
+            airports = row.get("_airports") or []
+            for i in range(len(airports) - 1):
+                o, d = airports[i], airports[i + 1]
+                o_lon = o.get("lon") if o.get("lon") is not None else o.get("lng")
+                d_lon = d.get("lon") if d.get("lon") is not None else d.get("lng")
+                if route_fits_plane(plat, plon, p.get("track"), p.get("alt"), vrate, o.get("lat"), o_lon, d.get("lat"), d_lon):
+                    o_code = o.get("iata") or o.get("icao") or ""
+                    d_code = d.get("iata") or d.get("icao") or ""
+                    if o_code and d_code:
+                        found[cs] = {"airline": "", "from": o_code, "to": d_code}
+                        break
+        return found
+
+    async def _lookup_adsbdb(self, session, p: dict, plat: float, plon: float, vrate) -> dict | None:
+        cs = p["callsign"]
+        try:
+            async with session.get(f"{ROUTE_API}/callsign/{cs}", timeout=aiohttp.ClientTimeout(total=6)) as resp:
+                if resp.status != 200:
                     return None
                 data = (await resp.json()).get("response", {}).get("flightroute")
                 if not data:
-                    self._routes[callsign] = None
                     return None
-                info = {
-                    "airline": (data.get("airline") or {}).get("name") or "",
-                    "from": (data.get("origin") or {}).get("iata_code") or (data.get("origin") or {}).get("icao_code") or "",
-                    "to": (data.get("destination") or {}).get("iata_code") or (data.get("destination") or {}).get("icao_code") or "",
-                }
-                self._routes[callsign] = info
-                return info
         except Exception:
             return None
+
+        airline = (data.get("airline") or {}).get("name") or ""
+        orig = data.get("origin") or {}
+        mid = data.get("midpoint")
+        dest = data.get("destination") or {}
+        legs = [(orig, mid), (mid, dest)] if isinstance(mid, dict) else [(orig, dest)]
+
+        for o, d in legs:
+            if route_fits_plane(
+                plat, plon, p.get("track"), p.get("alt"), vrate,
+                o.get("latitude"), o.get("longitude"), d.get("latitude"), d.get("longitude"),
+            ):
+                return {
+                    "airline": airline,
+                    "from": o.get("iata_code") or o.get("icao_code") or "",
+                    "to": d.get("iata_code") or d.get("icao_code") or "",
+                }
+        # Keep airline name, but drop unverified airport codes
+        return {"airline": airline, "from": "", "to": ""} if airline else None
 
     async def poll_once(self, session, cfg: dict):
         if cfg.get("demo_mode", True):
@@ -135,7 +226,7 @@ class FlightSource:
         nm = max(3, min(100, int(radius * 0.87) + 2))
         url = f"{ADSB_API}/v3/lat/{lat:.4f}/lon/{lon:.4f}/dist/{nm}"
         try:
-            async with session.get(url, timeout=10) as resp:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=10)) as resp:
                 if resp.status != 200:
                     self.error = f"adsb.fi HTTP {resp.status}"
                     return
@@ -145,7 +236,7 @@ class FlightSource:
             return
 
         aircraft = payload.get("ac") or []
-        out = []
+        enriched_rows = []
         for a in aircraft:
             alt = a.get("alt_baro")
             if alt is None or alt == "ground" or a.get("lat") is None or a.get("lon") is None:
@@ -170,19 +261,40 @@ class FlightSource:
                 "bearing": round(compass_bearing(lat, lon, a["lat"], a["lon"]), 1),
                 "military": bool((a.get("dbFlags") or 0) & 1),
             }
-            out.append(plane)
+            vrate = a.get("baro_rate") if a.get("baro_rate") is not None else a.get("geom_rate")
+            enriched_rows.append((plane, float(a["lat"]), float(a["lon"]), vrate))
 
-        out.sort(key=lambda x: x["miles"])
-        # Enrich top 6 closest commercial flights with route info (cached)
-        for p in out[:6]:
-            if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", p["callsign"]) and not p["military"]:
-                r = await self._lookup_route(session, p["callsign"])
-                if r:
-                    p["airline"] = r["airline"] or p["airline"]
-                    p["from"] = r["from"]
-                    p["to"] = r["to"]
+        enriched_rows.sort(key=lambda x: x[0]["miles"])
 
-        self.planes = out[:20]
+        # Resolve verified routes for the closest 6 commercial flights
+        uncached = []
+        for p, plat, plon, vrate in enriched_rows[:6]:
+            if not (re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", p["callsign"]) and not p["military"]):
+                continue
+            key = (p["callsign"], round(plat, 1), round(plon, 1))
+            hit, cached = self._cache_get(key)
+            if hit:
+                if cached:
+                    p["airline"] = cached.get("airline") or p["airline"]
+                    p["from"] = cached.get("from") or ""
+                    p["to"] = cached.get("to") or ""
+            else:
+                uncached.append((p, plat, plon, vrate))
+
+        if uncached:
+            rs_hits = await self._lookup_routeset(session, uncached)
+            for p, plat, plon, vrate in uncached:
+                key = (p["callsign"], round(plat, 1), round(plon, 1))
+                info = rs_hits.get(p["callsign"])
+                if not info:
+                    info = await self._lookup_adsbdb(session, p, plat, plon, vrate)
+                self._cache_put(key, info)
+                if info:
+                    p["airline"] = info.get("airline") or p["airline"]
+                    p["from"] = info.get("from") or ""
+                    p["to"] = info.get("to") or ""
+
+        self.planes = [row[0] for row in enriched_rows[:20]]
         self.last_ok = time.time()
         self.error = ""
         self.source_label = "adsb.fi"
