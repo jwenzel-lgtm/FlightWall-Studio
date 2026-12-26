@@ -1,129 +1,119 @@
-"""Overhead Flight Cards and Mini Radar screens."""
-import math
+"""128x64 LED matrix renderers for flight cards and mini radar."""
+from app.canvas import (
+    AMBER,
+    BLUE,
+    CYAN,
+    DIM,
+    GREEN,
+    H,
+    MONO,
+    RED,
+    SEMI,
+    SMALL,
+    TINY,
+    W,
+    WHITE,
+    YELLOW,
+    Canvas,
+)
 
-from ..canvas import AMBER, CYAN, DIM, FAINT, GOLD, GREEN, H, MEDIUM, RED, SMALL, SOFT, TINY, W, WHITE
+
+def _source_label(status: dict | None) -> str:
+    src = str((status or {}).get("source") or "").strip()
+    if not src or src.lower() == "demo mode":
+        return "FR24"
+    return src
 
 
-def render_cards(c, elapsed: float, ctx: dict):
-    cfg = ctx["settings"].get("flights", {})
-    source = ctx["flights"]
-    planes = source.filtered(cfg)
-    st = source.status(cfg)
+def render_cards(planes: list[dict], status: dict | None = None, tick: int = 0) -> Canvas:
+    c = Canvas()
+    source = _source_label(status)
 
     if not planes:
-        c.frame(FAINT, 1)
-        title = "RADAR STALE" if st["stale"] else "CLEAR SKIES"
-        sub = st["error"] or f"No aircraft within {cfg.get('radius_miles', 15)} mi"
-        c.text(W // 2, 24, title, SMALL, RED if st["stale"] else CYAN, anchor="c")
-        c.text(W // 2, 39, sub, TINY, SOFT, anchor="c", room=W - 12)
-        if st["mode"] == "live":
-            c.text(W // 2, 52, "Source: adsb.fi", TINY, DIM, anchor="c")
-        return
+        c.hline(0, BLUE)
+        c.text(W // 2, 16, "NO TRAFFIC", SEMI, WHITE, anchor="c")
+        c.text(W // 2, 34, "Waiting for nearby flights", SMALL, DIM, anchor="c")
+        c.text(W // 2, 52, f"Source: {source}", TINY, DIM, anchor="c")
+        return c
 
-    idx = int(elapsed // 6) % len(planes)
+    idx = (tick // 6) % len(planes)
     p = planes[idx]
-    fields = cfg.get("fields") or {}
 
-    # Top header: callsign + badge (DEMO / TRACK / MIL) + counter
-    c.text(4, 15, p["callsign"], MEDIUM, WHITE, room=76)
-    if p.get("tracked"):
-        c.pill(82, 4, "TRACK", bg=GOLD)
-    elif p.get("military"):
-        c.pill(86, 4, "MIL", bg=RED, fg=WHITE)
-    elif st["mode"] == "demo":
-        c.pill(84, 4, "DEMO", bg=CYAN)
+    top_color = AMBER if p.get("tracked") else (RED if p.get("military") else CYAN)
+    c.hline(0, top_color)
+
+    callsign = str(p.get("callsign") or "N/A")
+    dist_txt = f"{p.get('miles', '?')}mi"
+    c.text(4, 3, callsign, SEMI, WHITE)
+    c.text(W - 4, 3, dist_txt, SMALL, YELLOW, anchor="r")
+
+    origin = str(p.get("from") or "").strip()
+    dest = str(p.get("to") or "").strip()
+    if origin and dest:
+        route_txt = f"{origin} -> {dest}"
+        route_color = GREEN
+    elif origin or dest:
+        route_txt = origin or dest
+        route_color = AMBER
     else:
-        c.text(W - 4, 12, f"{idx + 1}/{len(planes)}", TINY, DIM, anchor="r")
+        route_txt = "ROUTE N/A"
+        route_color = DIM
+    c.text(4, 17, route_txt, SEMI, route_color)
 
-    c.hline(19, FAINT, 3, W - 4)
+    airline = str(p.get("airline") or "").strip()
+    aircraft = str(p.get("aircraft") or "").strip()
+    meta = " · ".join(x for x in (airline, aircraft) if x) or "LIVE AIRCRAFT"
+    c.text(4, 32, meta[:24], SMALL, DIM)
 
-    # Middle: route or airline
-    y = 31
-    if fields.get("route", True) and p.get("from") and p.get("to"):
-        c.text(4, y, p["from"], SMALL, CYAN)
-        c.text(32, y, "->", SMALL, DIM)
-        c.text(46, y, p["to"], SMALL, GREEN)
-        if p.get("airline"):
-            c.text(W - 4, y, p["airline"], TINY, SOFT, anchor="r", room=50)
+    alt = p.get("alt")
+    spd = p.get("speed")
+    alt_txt = f"{int(alt):,}ft" if isinstance(alt, (int, float)) else "---"
+    spd_txt = f"{int(spd)}kt" if isinstance(spd, (int, float)) else "---"
+    c.hline(45, (30, 38, 52))
+    c.text(4, 49, f"{alt_txt}  {spd_txt}", MONO, WHITE)
+
+    age = (status or {}).get("age_sec")
+    age_txt = f"{age}s" if isinstance(age, (int, float)) else ""
+    footer = f"{source} {age_txt}".strip()
+    c.text(W - 4, 59, footer, TINY, DIM, anchor="r")
+
+    if len(planes) > 1:
+        c.text(4, 59, f"{idx + 1}/{len(planes)}", TINY, DIM)
+
+    return c
+
+
+def render_radar(planes: list[dict], status: dict | None = None, tick: int = 0) -> Canvas:
+    c = Canvas()
+    cx, cy = 32, 32
+    max_r = 28
+
+    for r in (10, 19, max_r):
+        c.circle(cx, cy, r, (24, 44, 62))
+
+    sweep_angle = (tick * 12) % 360
+    c.radar_sweep(cx, cy, max_r, sweep_angle, (0, 140, 110))
+
+    for p in planes[:12]:
+        dist = float(p.get("miles") or 0)
+        bearing = float(p.get("bearing") or 0)
+        norm = min(1.0, max(0.08, dist / 20.0))
+        px, py = c.polar_point(cx, cy, norm * (max_r - 2), bearing)
+        color = AMBER if p.get("tracked") else (RED if p.get("military") else GREEN)
+        c.dot(px, py, color, radius=2)
+
+    c.vline(66, (30, 38, 52))
+    source = _source_label(status)
+    c.text(70, 4, source[:10], TINY, CYAN)
+    c.text(70, 15, f"{len(planes)} AC", SEMI, WHITE)
+
+    if planes:
+        top = planes[0]
+        c.text(70, 31, str(top.get("callsign") or "")[:10], SMALL, YELLOW)
+        route = f"{top.get('from') or '?'}->{top.get('to') or '?'}"
+        c.text(70, 43, route[:11], TINY, GREEN)
+        c.text(70, 53, f"{top.get('miles', '?')}mi", TINY, DIM)
     else:
-        label = p.get("airline") or "Nearby Aircraft"
-        c.text(4, y, label, SMALL, CYAN, room=W - 22)
+        c.text(70, 34, "CLEAR", SMALL, DIM)
 
-    # Heading arrow on right side
-    c.arrow(W - 11, 36, float(p.get("track") or 0), color=AMBER, radius=5)
-
-    # Bottom metrics row
-    parts = []
-    if fields.get("altitude", True) and p.get("alt") is not None:
-        parts.append(f"{p['alt']:,}ft")
-    if fields.get("speed", True) and p.get("speed"):
-        parts.append(f"{p['speed']}mph")
-    if fields.get("distance", True) and p.get("miles") is not None:
-        parts.append(f"{p['miles']}mi")
-    c.text(4, 47, "  ".join(parts) or "In flight", TINY, AMBER, room=W - 22)
-
-    # Footer: aircraft type + data age/status
-    footer_left = p.get("aircraft") or "AIRCRAFT"
-    if not fields.get("aircraft", True):
-        footer_left = ""
-    c.text(4, 59, footer_left, TINY, SOFT)
-    if st["stale"]:
-        c.text(W - 4, 59, "STALE DATA", TINY, RED, anchor="r")
-    elif st["mode"] == "demo":
-        c.text(W - 4, 59, f"DEMO {idx + 1}/{len(planes)}", TINY, DIM, anchor="r")
-    else:
-        age = st["age_sec"]
-        age_txt = f"{age}s ago" if age is not None else "live"
-        c.text(W - 4, 59, f"adsb.fi {age_txt}", TINY, DIM, anchor="r")
-
-
-def render_radar(c, elapsed: float, ctx: dict):
-    cfg = ctx["settings"].get("flights", {})
-    source = ctx["flights"]
-    planes = source.filtered(cfg)
-    st = source.status(cfg)
-    radius_mi = max(2.0, float(cfg.get("radius_miles", 15)))
-
-    cx, cy, max_r = 32, 32, 28
-    # Concentric radar rings + crosshairs
-    for r in (max_r, int(max_r * 0.66), int(max_r * 0.33)):
-        c.d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(18, 48, 30))
-    c.d.line((cx - max_r, cy, cx + max_r, cy), fill=(14, 36, 22))
-    c.d.line((cx, cy - max_r, cx, cy + max_r), fill=(14, 36, 22))
-
-    # Rotating radar sweep beam
-    sweep_deg = (elapsed * 95.0) % 360.0
-    for trail in range(0, 26, 6):
-        rad = math.radians((sweep_deg - trail) - 90.0)
-        shade = max(25, 130 - trail * 4)
-        c.d.line((cx, cy, round(cx + math.cos(rad) * max_r), round(cy + math.sin(rad) * max_r)), fill=(10, shade, 45))
-
-    # Home dot
-    c.d.rectangle((cx - 1, cy - 1, cx + 1, cy + 1), fill=WHITE)
-
-    # Aircraft blips
-    for p in planes[:10]:
-        frac = min(0.95, float(p.get("miles", 0)) / radius_mi)
-        br = math.radians(float(p.get("bearing", 0)) - 90.0)
-        px = round(cx + math.cos(br) * frac * max_r)
-        py = round(cy + math.sin(br) * frac * max_r)
-        col = GOLD if p.get("tracked") else (RED if p.get("military") else GREEN)
-        c.d.rectangle((px - 1, py - 1, px + 1, py + 1), fill=col)
-
-    # Right side panel: summary + closest 4 planes
-    rx = 66
-    c.text(rx, 11, "RADAR", SMALL, GREEN)
-    badge = "DEMO" if st["mode"] == "demo" else f"{int(radius_mi)}mi"
-    c.text(W - 3, 11, badge, TINY, CYAN if st["mode"] == "demo" else DIM, anchor="r")
-    c.hline(14, (20, 55, 35), rx, W - 3)
-
-    if not planes:
-        c.text(rx, 30, "No aircraft", TINY, SOFT)
-        c.text(rx, 40, "in range", TINY, DIM)
-        return
-
-    for i, p in enumerate(planes[:4]):
-        y = 24 + i * 10
-        col = GOLD if p.get("tracked") else (RED if p.get("military") else WHITE)
-        c.text(rx, y, p["callsign"][:7], TINY, col)
-        c.text(W - 3, y, f"{p['miles']:.0f}m", TINY, SOFT, anchor="r")
+    return c
