@@ -1,471 +1,432 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlightWall Studio</title>
-  <style>
-    :root {
-      --bg: #0b0f17;
-      --panel: #131a26;
-      --panel-2: #192232;
-      --border: #263349;
-      --text: #e6edf7;
-      --muted: #8fa1bc;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --err: #ef4444;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-    }
-    .wrap {
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 20px 16px 48px;
-    }
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    h1 { margin: 0; font-size: 1.25rem; letter-spacing: 0.02em; }
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      font-size: 0.85rem;
-      font-weight: 600;
-      background: var(--panel);
-      border: 1px solid var(--border);
-    }
-    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
-    .badge.online .dot { background: var(--ok); }
-    .badge.connecting .dot { background: var(--warn); }
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlightWall Studio</title>
+<style>
+:root {
+  --bg: #0b1018;
+  --panel: #131b27;
+  --card: #1a2434;
+  --border: #273549;
+  --text: #eef3fb;
+  --muted: #8fa1ba;
+  --accent: #38bdf8;
+  --green: #34d399;
+  --amber: #fbbf24;
+  --red: #f87171;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.45;
+}
+.wrap {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 18px 16px 64px;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  letter-spacing: 0.01em;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.pill.ok { color: var(--green); border-color: rgba(52,211,153,0.35); }
+.pill.warn { color: var(--amber); border-color: rgba(251,191,36,0.35); }
+.pill.bad { color: var(--red); border-color: rgba(248,113,113,0.35); }
+.dot {
+  width: 8px; height: 8px; border-radius: 50%; background: currentColor;
+}
 
-    .wall-card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 16px;
-    }
-    .wall-toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
-    .wall-frame {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 128 / 64;
-      background: #05070b;
-      border: 2px solid #233044;
-      border-radius: 8px;
-      overflow: hidden;
-    }
-    #ledCanvas {
-      width: 100%;
-      height: 100%;
-      display: block;
-      image-rendering: pixelated;
-    }
-    .wall-frame.dot-grid::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background-image: radial-gradient(rgba(0, 0, 0, 0.52) 1.35px, transparent 1.6px);
-      background-size: calc(100% / 128) calc(100% / 64);
-    }
+/* Live Virtual Wall Card */
+.sim-card {
+  background: linear-gradient(180deg, #121a26, #0d131d);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+}
+.bezel {
+  background: #05070a;
+  border: 3px solid #222d3d;
+  border-radius: 12px;
+  padding: 10px;
+  max-width: 720px;
+  margin: 0 auto 14px;
+  box-shadow: inset 0 0 24px rgba(0,0,0,0.9);
+}
+#ledWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  background: #000;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#ledCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+.sim-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.88rem;
+}
+.sim-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 
-    .tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .tab-btn {
-      background: var(--panel);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 14px;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    .tab-btn.active {
-      background: var(--panel-2);
-      color: var(--text);
-      border-color: var(--accent);
-    }
-    .panel {
-      display: none;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
-    }
-    .panel.active { display: block; }
-    .grid-2 {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 18px;
-    }
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
-    input[type="text"], input[type="number"], select, textarea {
-      width: 100%;
-      padding: 8px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
-      color: var(--text);
-      margin-bottom: 12px;
-    }
-    .check-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
-      color: var(--text);
-    }
-    .check-row input { width: auto; margin: 0; }
-    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-    button {
-      background: var(--panel-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 13px;
-      cursor: pointer;
-      font-weight: 600;
-    }
-    button.primary {
-      background: var(--accent);
-      color: #07131f;
-      border-color: var(--accent);
-    }
-    .hint { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
-    .status-line {
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      font-size: 0.9rem;
-      margin-bottom: 12px;
-    }
-    .plane-item, .msg-item {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      margin-bottom: 8px;
-      font-size: 0.88rem;
-    }
-    .muted { color: var(--muted); }
-  </style>
+/* Tabs */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.tab {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+  transition: all 0.15s ease;
+}
+.tab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+.tab.active {
+  color: #07121e;
+  background: var(--accent);
+}
+.pane { display: none; }
+.pane.active { display: block; }
+
+/* Cards & Grids */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card h2 {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+}
+.hint {
+  margin: 0 0 12px;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+label.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  flex: 1 1 140px;
+}
+input[type="text"], input[type="number"], input[type="time"], select, textarea {
+  background: #0d1420;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.92rem;
+  font-family: inherit;
+  width: 100%;
+}
+textarea { min-height: 76px; resize: vertical; }
+input[type="color"] {
+  width: 44px; height: 34px; padding: 2px; border-radius: 7px;
+  border: 1px solid var(--border); background: #0d1420; cursor: pointer;
+}
+input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  cursor: pointer;
+  user-select: none;
+}
+.check input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+button, .btn {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+button:hover { background: #233046; border-color: #3a4f6d; }
+button.primary { background: var(--accent); color: #07121e; border-color: var(--accent); }
+button.primary:hover { background: #60ccfa; }
+button.danger { color: var(--red); border-color: rgba(248,113,113,0.4); }
+button.danger:hover { background: rgba(248,113,113,0.12); }
+button.sm { padding: 5px 9px; font-size: 0.78rem; }
+
+/* Lists & Gallery */
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 8px;
+}
+.quick-btn {
+  text-align: left;
+  padding: 11px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.quick-btn strong { display: block; font-size: 0.92rem; }
+.quick-btn span { display: block; font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+.quick-btn.is-now { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+
+.list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin-bottom: 8px;
+}
+.media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.media-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.media-card.active { border-color: var(--accent); }
+.media-card img {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  display: block;
+  background: #000;
+  image-rendering: pixelated;
+}
+.media-meta { padding: 9px 10px; font-size: 0.82rem; }
+.media-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-sub { color: var(--muted); font-size: 0.75rem; margin: 2px 0 8px; }
+.log-list {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.79rem;
+  color: var(--muted);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.log-list div { padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+.toast {
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  background: #172334;
+  border: 1px solid var(--accent);
+  color: var(--text);
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+  transition: all 0.2s ease;
+  z-index: 50;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.banner {
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 0.84rem;
+  margin-bottom: 12px;
+  background: rgba(251,191,36,0.1);
+  border: 1px solid rgba(251,191,36,0.35);
+  color: #fde68a;
+}
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <header>
+<div class="wrap">
+  <header>
+    <div class="brand">
       <h1>FlightWall Studio</h1>
-      <div id="connBadge" class="badge connecting">
-        <span class="dot"></span>
-        <span id="connText">Reconnecting...</span>
-      </div>
-    </header>
+      <span id="serverPill" class="pill"><span class="dot"></span>Connecting...</span>
+      <span id="wallPill" class="pill"><span class="dot"></span>Simulator Only</span>
+    </div>
+    <label class="check" style="font-size:0.82rem;color:var(--muted)">
+      <input type="checkbox" id="ledDotsToggle" checked> LED dot look
+    </label>
+  </header>
 
-    <section class="wall-card">
-      <div class="wall-toolbar">
-        <div class="btn-row" style="margin:0">
-          <button id="btnViewCards" onclick="setFlightView('cards')">Show Cards</button>
-          <button id="btnViewRadar" onclick="setFlightView('radar')">Show Radar</button>
-          <button onclick="switchScreen('clock')">Clock</button>
-          <button onclick="switchScreen('flights')">Flights</button>
-        </div>
-        <label class="check-row" style="margin:0">
-          <input id="dotToggle" type="checkbox" checked onchange="toggleDots(this.checked)" />
-          LED dot look
+  <!-- Always-visible 128x64 Virtual Wall -->
+  <section class="sim-card">
+    <div class="bezel">
+      <div id="ledWrap">
+        <canvas id="ledCanvas"></canvas>
+      </div>
+    </div>
+    <div class="sim-bar">
+      <div class="sim-info">
+        <strong id="nowLabel">Loading...</strong>
+        <span id="nowTimer" class="pill">--s</span>
+        <span id="quietPill" class="pill warn" style="display:none">Quiet Hours (Wall Dark)</span>
+      </div>
+      <div class="sim-controls">
+        <button id="pauseBtn" onclick="control('toggle_pause')">Pause</button>
+        <button onclick="control('next')">Next Screen</button>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--muted)">
+          Brightness
+          <input id="brightRange" type="range" min="5" max="100" value="75" style="width:90px">
+          <span id="brightVal">75%</span>
         </label>
       </div>
-      <div id="wallFrame" class="wall-frame dot-grid">
-        <canvas id="ledCanvas" width="128" height="64"></canvas>
+    </div>
+  </section>
+
+  <!-- Simple Navigation Tabs -->
+  <nav class="tabs">
+    <button class="tab active" data-tab="overview">Overview</button>
+    <button class="tab" data-tab="clock">Clock</button>
+    <button class="tab" data-tab="messages">Messages</button>
+    <button class="tab" data-tab="images">Images &amp; GIFs</button>
+    <button class="tab" data-tab="video">Video Clips</button>
+    <button class="tab" data-tab="flights">Flights</button>
+    <button class="tab" data-tab="playlist">Playlist</button>
+    <button class="tab" data-tab="settings">Settings</button>
+  </nav>
+
+  <!-- OVERVIEW TAB -->
+  <section id="tab-overview" class="pane active">
+    <div class="grid">
+      <div class="card">
+        <h2>Quick Show</h2>
+        <p class="hint">Click any screen to show it immediately on the wall.</p>
+        <div id="quickGrid" class="quick-grid"></div>
       </div>
-    </section>
+      <div class="card">
+        <h2>Status &amp; Recent Activity</h2>
+        <p class="hint" id="wallDetails">No physical FlightWall Mini connected yet — running in browser simulator mode.</p>
+        <div id="eventLog" class="log-list"></div>
+      </div>
+    </div>
+  </section>
 
-    <nav class="tabs">
-      <button class="tab-btn active" data-tab="flights" onclick="openTab('flights')">Flights</button>
-      <button class="tab-btn" data-tab="messages" onclick="openTab('messages')">Messages</button>
-      <button class="tab-btn" data-tab="playlist" onclick="openTab('playlist')">Playlist</button>
-      <button class="tab-btn" data-tab="media" onclick="openTab('media')">Media</button>
-    </nav>
-
-    <!-- FLIGHTS TAB -->
-    <section id="tab-flights" class="panel active">
-      <div class="grid-2">
+  <!-- CLOCK TAB -->
+  <section id="tab-clock" class="pane">
+    <div class="card">
+      <div class="row-between">
         <div>
-          <h3>Flight Radar Settings</h3>
-          <label class="check-row">
-            <input id="demoMode" type="checkbox" />
-            Use Demo Mode (sample planes for testing)
+          <h2>Clock &amp; Date Settings</h2>
+          <p class="hint">Customize how your clock looks on the 128x64 LED wall.</p>
+        </div>
+        <button class="primary" onclick="showNow('clock')">Show Clock Now</button>
+      </div>
+      <div class="row">
+        <label class="check"><input type="checkbox" id="clk24h"> 24-hour clock</label>
+        <label class="check"><input type="checkbox" id="clkDate"> Show date</label>
+        <label class="check"><input type="checkbox" id="clkBar"> Show seconds progress bar</label>
+      </div>
+      <div class="row">
+        <label class="field" style="flex:0 0 auto">Time Color <input type="color" id="clkColor" value="#ffffff"></label>
+        <label class="field" style="flex:0 0 auto">Accent Color <input type="color" id="clkAccent" value="#5ac3ff"></label>
+      </div>
+      <button class="primary" onclick="saveClock()">Save Clock</button>
+    </div>
+  </section>
+
+  <!-- MESSAGES TAB -->
+  <section id="tab-messages" class="pane">
+    <div class="grid">
+      <div class="card">
+        <h2>Create or Edit Message</h2>
+        <p class="hint">Type an announcement and watch the virtual wall update live.</p>
+        <input type="hidden" id="msgId">
+        <div class="row">
+          <label class="field">Header Title (optional)
+            <input type="text" id="msgTitle" placeholder="e.g. WELCOME HOME" maxlength="32">
           </label>
-          <div class="grid-2" style="gap:10px">
-            <div>
-              <label for="latInput">Latitude</label>
-              <input id="latInput" type="number" step="0.0001" placeholder="40.6892" />
-            </div>
-            <div>
-              <label for="lonInput">Longitude</label>
-              <input id="lonInput" type="number" step="0.0001" placeholder="-74.0445" />
-            </div>
-          </div>
-          <label for="radiusInput">Radius (miles)</label>
-          <input id="radiusInput" type="number" min="2" max="80" value="15" />
-
-          <label for="trackedInput">Tracked Flights (comma-separated)</label>
-          <input id="trackedInput" type="text" placeholder="e.g. UAL123, DAL402" />
-
-          <div class="btn-row">
-            <button class="primary" onclick="saveFlights()">Save Flight Settings</button>
-            <button onclick="refreshFlights()">Refresh Now</button>
-          </div>
-          <p class="hint">Uses free <strong>FR24</strong> live data (with <strong>adsb.fi</strong> fallback) or built-in Demo Mode.</p>
-        </div>
-
-        <div>
-          <h3>Currently Tracked / Nearby</h3>
-          <div id="flightStatus" class="status-line">Loading flight status...</div>
-          <div id="flightList"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- MESSAGES TAB -->
-    <section id="tab-messages" class="panel">
-      <div class="grid-2">
-        <div>
-          <h3>Add / Edit Message</h3>
-          <label for="msgTitle">Title</label>
-          <input id="msgTitle" type="text" placeholder="STATUS" />
-          <label for="msgBody">Text</label>
-          <textarea id="msgBody" rows="3" placeholder="Custom message for the 128x64 wall"></textarea>
-          <div class="btn-row">
-            <button class="primary" onclick="saveMessage(true)">Save &amp; Show Now</button>
-            <button onclick="saveMessage(false)">Save</button>
-          </div>
-        </div>
-        <div>
-          <h3>Saved Messages</h3>
-          <div id="messagesList"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- PLAYLIST TAB -->
-    <section id="tab-playlist" class="panel">
-      <h3>Rotation Playlist</h3>
-      <div id="playlistChecks"></div>
-      <div class="btn-row">
-        <button class="primary" onclick="savePlaylist()">Save Playlist</button>
-      </div>
-    </section>
-
-    <!-- MEDIA TAB -->
-    <section id="tab-media" class="panel">
-      <h3>Upload Image or GIF</h3>
-      <input id="mediaFile" type="file" accept="image/*,.gif" />
-      <div class="btn-row">
-        <button class="primary" onclick="uploadMedia()">Upload to Wall</button>
-      </div>
-      <p id="mediaStatus" class="hint"></p>
-    </section>
-  </div>
-
-  <script>
-    const canvas = document.getElementById("ledCanvas");
-    const ctx = canvas.getContext("2d");
-    const PLAYLIST_ITEMS = ["clock", "flights", "messages", "images", "video"];
-    let state = { settings: {}, flights: { status: {}, planes: [] } };
-    let ws = null;
-
-    function setBadge(mode, text) {
-      const el = document.getElementById("connBadge");
-      el.className = `badge ${mode}`;
-      document.getElementById("connText").textContent = text;
-    }
-
-    function openTab(name) {
-      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
-      document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === `tab-${name}`));
-    }
-
-    function toggleDots(enabled) {
-      document.getElementById("wallFrame").classList.toggle("dot-grid", enabled);
-    }
-
-    async function api(path, opts = {}) {
-      const res = await fetch(path, {
-        headers: opts.body instanceof FormData ? undefined : { "Content-Type": "application/json" },
-        ...opts,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json();
-    }
-
-    function renderFlightPanel() {
-      const fst = state.flights?.status || {};
-      const planes = state.flights?.planes || [];
-      const src = fst.source || "FR24";
-      const statusText = fst.mode === "demo"
-        ? `Demo Mode active — ${fst.count ?? planes.length} sample aircraft.`
-        : (fst.error
-            ? `Error: ${fst.error}`
-            : `Live via ${src} — ${fst.count ?? planes.length} aircraft in range (${fst.age_sec ?? "?"}s ago).`);
-      document.getElementById("flightStatus").textContent = statusText;
-
-      const list = document.getElementById("flightList");
-      if (!planes.length) {
-        list.innerHTML = `<p class="muted">No aircraft in current filter/radius.</p>`;
-        return;
-      }
-      list.innerHTML = planes.slice(0, 12).map(p => {
-        const route = (p.from || p.to) ? `${p.from || "?"} → ${p.to || "?"}` : "Route N/A";
-        return `
-          <div class="plane-item">
-            <div>
-              <strong>${p.callsign || "N/A"}</strong> <span class="muted">${p.aircraft || ""}</span><br/>
-              <span class="muted">${route} · ${p.alt ?? "?"}ft · ${p.miles ?? "?"}mi</span>
-            </div>
-            <span class="muted">${p.airline || ""}</span>
-          </div>`;
-      }).join("");
-    }
-
-    function renderMessages() {
-      const msgs = state.settings?.messages || [];
-      const el = document.getElementById("messagesList");
-      if (!msgs.length) {
-        el.innerHTML = `<p class="muted">No saved messages.</p>`;
-        return;
-      }
-      el.innerHTML = msgs.map((m, i) => `
-        <div class="msg-item">
-          <div><strong>${m.title || "MSG"}</strong><br/><span class="muted">${m.text || ""}</span></div>
-          <div class="btn-row" style="margin:0">
-            <button onclick="showMessage(${i})">Show</button>
-            <button onclick="deleteMessage(${i})">Delete</button>
-          </div>
-        </div>`).join("");
-    }
-
-    function renderPlaylist() {
-      const enabled = new Set(state.settings?.playlist?.enabled || ["clock", "flights"]);
-      document.getElementById("playlistChecks").innerHTML = PLAYLIST_ITEMS.map(k => `
-        <label class="check-row">
-          <input type="checkbox" data-pl="${k}" ${enabled.has(k) ? "checked" : ""} />
-          ${k.charAt(0).toUpperCase() + k.slice(1)}
-        </label>`).join("");
-    }
-
-    function hydrateInputs() {
-      const f = state.settings?.flights || {};
-      document.getElementById("demoMode").checked = Boolean(f.demo_mode ?? true);
-      if (f.lat !== undefined) document.getElementById("latInput").value = f.lat;
-      if (f.lon !== undefined) document.getElementById("lonInput").value = f.lon;
-      if (f.radius_miles !== undefined) document.getElementById("radiusInput").value = f.radius_miles;
-      document.getElementById("trackedInput").value = (f.tracked || []).join(", ");
-      renderFlightPanel();
-      renderMessages();
-      renderPlaylist();
-    }
-
-    async function loadState() {
-      try {
-        state = await api("/api/state");
-        hydrateInputs();
-      } catch (e) {
-        document.getElementById("flightStatus").textContent = `State error: ${e.message}`;
-      }
-    }
-
-    async function saveFlights() {
-      const tracked = document.getElementById("trackedInput").value
-        .split(",").map(s => s.trim().toUpperCase()).filter(Boolean);
-      await api("/api/settings", {
-        method: "POST",
-        body: JSON.stringify({
-          flights: {
-            demo_mode: document.getElementById("demoMode").checked,
-            lat: parseFloat(document.getElementById("latInput").value || "40.6892"),
-            lon: parseFloat(document.getElementById("lonInput").value || "-74.0445"),
-            radius_miles: parseFloat(document.getElementById("radiusInput").value || "15"),
-            tracked,
-          },
-        }),
-      });
-      await refreshFlights();
-    }
-
-    async function refreshFlights() {
-      try { await api("/api/flights/refresh", { method: "POST" }); } catch (_) {}
-      await loadState();
-    }
-
-    async function setFlightView(mode) {
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ flights: { view: mode } }) });
-      await switchScreen("flights");
-    }
-
-    async function switchScreen(screen) {
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ active_screen: screen }) });
-    }
-
-    async function saveMessage(showNow) {
-      const title = document.getElementById("msgTitle").value.trim() || "MSG";
-      const text = document.getElementById("msgBody").value.trim();
-      const msgs = [...(state.settings?.messages || []), { title, text }];
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ messages: msgs }) });
-      if (showNow) await api("/api/settings", { method: "POST", body: JSON.stringify({ active_screen: "messages", active_message: msgs.length - 1 }) });
-      await loadState();
-    }
-
-    async function showMessage(idx) {
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ active_screen: "messages", active_message: idx }) });
-    }
-
-    async function deleteMessage(idx) {
-      const msgs = (state.settings?.messages || []).filter((_, i) => i !== idx);
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ messages: msgs }) });
-      await loadState();
-    }
-
-    async function savePlaylist() {
-      const enabled = [...document.querySelectorAll("[data-pl]:checked")].map(el => el.dataset.pl);
-      await api("/api/settings", { method: "POST", body: JSON.stringify({ playlist: { enabled } }) });
-      await loadState();
-    }
-
-    async function uploadMedia() {
-      const file = document.getElementById("mediaFile").files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await
+          <label class="field">Style
+            <select id="msgMode">
+              <option value="static">Static (Auto-wrap)</option>
+              <option value="scroll">Scrolling
