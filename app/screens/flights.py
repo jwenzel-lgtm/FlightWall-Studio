@@ -12,11 +12,11 @@ from app.canvas import (
     TINY,
     W,
     WHITE,
-    YELLOW,
     Canvas,
 )
 
 BLUE = (64, 140, 255)
+YELLOW = AMBER
 
 
 def _source_label(status: dict | None) -> str:
