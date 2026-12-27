@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FlightWall Studio</title>
+<script>try{if(localStorage.getItem('theme')==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap');
 /* aeronautical chart palette: paper, navy ink, chart magenta */
-:root{--bg:#e4ebec;--panel:#fbfcfc;--card:#eef3f4;--border:#b9c8cf;--text:#14294a;--muted:#4f6279;--accent:#a3246b;--on:#fff;--green:#17734a;--amber:#855700;--red:#b3261e;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1b2d;--panel:#17263c;--card:#1e3049;--border:#35496a;--text:#e8eff5;--muted:#9db0c8;--accent:#f08cc4;--on:#2a0a1c;--green:#5fd39b;--amber:#f0c15a;--red:#ff8d85;color-scheme:dark}}
+:root{--bg:#0f1b2d;--panel:#17263c;--card:#1e3049;--border:#35496a;--text:#e8eff5;--muted:#9db0c8;--accent:#f08cc4;--on:#2a0a1c;--green:#5fd39b;--amber:#f0c15a;--red:#ff8d85;color-scheme:dark}
+:root[data-theme="light"]{--bg:#e4ebec;--panel:#fbfcfc;--card:#eef3f4;--border:#b9c8cf;--text:#14294a;--muted:#4f6279;--accent:#a3246b;--on:#fff;--green:#17734a;--amber:#855700;--red:#b3261e;color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.45 Barlow,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text)}
 .wrap{max-width:1320px;margin:auto;padding:0 20px 64px;display:grid;grid-template-columns:minmax(0,1fr);column-gap:28px;align-content:start}
@@ -62,10 +63,12 @@ input{accent-color:var(--accent);max-width:100%}.check{gap:7px;flex-wrap:nowrap;
       <span id="serverPill" class="pill"><span class="dot"></span>Connecting...</span>
       <span id="wallPill" class="pill"><span class="dot"></span>Simulator Only</span>
     </div>
-    <label class="check" style="font-size:0.82rem;color:var(--muted)">
+    <label class="check" style="font-size:0.82rem;color:var(--muted);margin-left:auto">
       <input type="checkbox" id="ledDotsToggle" checked> LED dot look
     </label>
-  </header>
+  <button type="button" class="sm" id="themeBtn"></button>
+<script>(()=>{const r=document.documentElement,b=document.getElementById('themeBtn'),show=()=>b.textContent=r.dataset.theme==='light'?'Dark mode':'Light mode';b.onclick=()=>{r.dataset.theme=r.dataset.theme==='light'?'dark':'light';try{localStorage.setItem('theme',r.dataset.theme)}catch(e){}show()};show()})()</script>
+</header>
 
   <!-- Always-visible 128x64 Virtual Wall -->
   <section class="sim-card">
@@ -667,7 +670,7 @@ function renderPlaylistEditor() {
         <strong>${esc(labels[item.id] || item.id)}</strong>
       </label>
       <div style="display:flex;align-items:center;gap:8px">
-        <span style="font-size:0.82rem;color:var(--muted)">Seconds:</span>
+        <span style="font-size:0.82rem;color:var(--muted);margin-left:auto">Seconds:</span>
         <input type="number" min="4" max="120" value="${item.duration}" style="width:72px" onchange="playlistDraft[${idx}].duration=Number(this.value)||12">
         <button class="sm" onclick="movePlaylist(${idx}, -1)" ${idx === 0 ? "disabled" : ""}>Up</button>
         <button class="sm" onclick="movePlaylist(${idx}, 1)" ${idx === playlistDraft.length - 1 ? "disabled" : ""}>Down</button>
