@@ -77,53 +77,74 @@ def render_cards(c, elapsed: float, ctx: dict):
         c.text(W - 4, 59, f"adsb.fi {age_txt}", TINY, DIM, anchor="r")
 
 
+# One LED color per radar row
+PALETTE = [(40, 225, 235), (255, 80, 170), (255, 225, 40), (60, 225, 110), (185, 115, 255), (255, 125, 25)]
+_assigned: dict[str, int] = {}
+
+
+def flight_colors(planes):
+    """A distinct color per flight, kept for as long as it stays on the radar."""
+    keys = [p.get("hex") or p["callsign"] for p in planes]
+    for gone in set(_assigned) - set(keys):
+        del _assigned[gone]
+    for k in keys:
+        if k not in _assigned:
+            _assigned[k] = min(set(range(len(PALETTE))) - set(_assigned.values()))
+    return [PALETTE[_assigned[k]] for k in keys]
+
+
 def render_radar(c, elapsed: float, ctx: dict):
     cfg = ctx["settings"].get("flights", {})
     source = ctx["flights"]
-    planes = source.filtered(cfg)
+    shown = source.filtered(cfg)[:6]
+    colors = flight_colors(shown)
     st = source.status(cfg)
     radius_mi = max(2.0, float(cfg.get("radius_miles", 15)))
+    cx, cy, max_r = 32, 32, 23
 
-    cx, cy, max_r = 32, 32, 28
-    # Concentric radar rings + crosshairs
-    for r in (max_r, int(max_r * 0.66), int(max_r * 0.33)):
+    def point(deg, r):
+        rad = math.radians(deg - 90.0)
+        return round(cx + math.cos(rad) * r), round(cy + math.sin(rad) * r)
+
+    # Range rings
+    for r in (max_r, max_r // 2):
         c.d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(18, 48, 30))
-    c.d.line((cx - max_r, cy, cx + max_r, cy), fill=(14, 36, 22))
-    c.d.line((cx, cy - max_r, cx, cy + max_r), fill=(14, 36, 22))
 
-    # Rotating radar sweep beam
-    sweep_deg = (elapsed * 95.0) % 360.0
+    # Compass rose: long cardinal points, shorter diagonal ones, red north
+    c.d.polygon([point(i * 22.5, (max_r, 5, 12, 5)[i % 4]) for i in range(16)], outline=(45, 80, 62))
+    c.d.polygon([point(0, max_r), point(22.5, 5), (cx, cy), point(-22.5, 5)], fill=(110, 30, 28))
+
+    # Rotating sweep beam
+    sweep = (elapsed * 95.0) % 360.0
     for trail in range(0, 26, 6):
-        rad = math.radians((sweep_deg - trail) - 90.0)
-        shade = max(25, 130 - trail * 4)
-        c.d.line((cx, cy, round(cx + math.cos(rad) * max_r), round(cy + math.sin(rad) * max_r)), fill=(10, shade, 45))
+        c.d.line((cx, cy, *point(sweep - trail, max_r)), fill=(10, max(25, 130 - trail * 4), 45))
 
-    # Home dot
     c.d.rectangle((cx - 1, cy - 1, cx + 1, cy + 1), fill=WHITE)
 
-    # Aircraft blips
-    for p in planes[:10]:
+    for p, col in zip(shown, colors):
         frac = min(0.95, float(p.get("miles", 0)) / radius_mi)
-        br = math.radians(float(p.get("bearing", 0)) - 90.0)
-        px = round(cx + math.cos(br) * frac * max_r)
-        py = round(cy + math.sin(br) * frac * max_r)
-        col = GOLD if p.get("tracked") else (RED if p.get("military") else GREEN)
+        px, py = point(float(p.get("bearing", 0)), frac * max_r)
         c.d.rectangle((px - 1, py - 1, px + 1, py + 1), fill=col)
+        if p.get("tracked"):
+            c.d.rectangle((px - 2, py - 2, px + 2, py + 2), outline=WHITE)
 
-    # Right side panel: summary + closest 4 planes
+    for x, y, letter, col in ((32, 7, "N", RED), (32, 63, "S", SOFT), (4, 35, "W", SOFT), (60, 35, "E", SOFT)):
+        c.text(x, y, letter, TINY, col, anchor="c")
+
+    # Color key: the six closest flights
     rx = 66
     c.text(rx, 11, "RADAR", SMALL, GREEN)
     badge = "DEMO" if st["mode"] == "demo" else f"{int(radius_mi)}mi"
     c.text(W - 3, 11, badge, TINY, CYAN if st["mode"] == "demo" else DIM, anchor="r")
     c.hline(14, (20, 55, 35), rx, W - 3)
 
-    if not planes:
+    if not shown:
         c.text(rx, 30, "No aircraft", TINY, SOFT)
         c.text(rx, 40, "in range", TINY, DIM)
         return
 
-    for i, p in enumerate(planes[:4]):
-        y = 24 + i * 10
-        col = GOLD if p.get("tracked") else (RED if p.get("military") else WHITE)
-        c.text(rx, y, p["callsign"][:7], TINY, col)
+    for i, (p, col) in enumerate(zip(shown, colors)):
+        y = 22 + i * 8
+        c.d.rectangle((rx, y - 4, rx + 2, y - 2), fill=col)
+        c.text(rx + 5, y, p["callsign"][:7], TINY, col)
         c.text(W - 3, y, f"{p['miles']:.0f}m", TINY, SOFT, anchor="r")
