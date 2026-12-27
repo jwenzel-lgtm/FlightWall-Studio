@@ -1,4 +1,5 @@
 """Overhead Flight Cards and Mini Radar screens."""
+import io
 import math
 import os
 import re
@@ -10,24 +11,34 @@ from PIL import Image, ImageStat
 
 from ..canvas import AMBER, CYAN, DIM, FAINT, GOLD, GREEN, H, MEDIUM, RED, SMALL, SOFT, TINY, W, WHITE, text_width
 
-# Airline logos by ICAO code, downloaded once and kept in data/logos
-LOGO_URL = "https://raw.githubusercontent.com/sexym0nk3y/airline-logos/main/logos/{}.png"
-LOGO_DIR = os.path.join(os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data"), "logos")
+# Airline logos by ICAO code. Your own images in data/my_logos win over downloads.
+_GH = "https://raw.githubusercontent.com/"
+LOGO_URLS = (  # tried in order; the first two are mostly icon-only marks
+    _GH + "Jxck-S/airline-logos/main/radarbox_logos/{}.png",
+    _GH + "Jxck-S/airline-logos/main/flightaware_logos/{}.png",
+    _GH + "sexym0nk3y/airline-logos/main/logos/{}.png",
+)
+DATA_DIR = os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data")
 LOGO_SIZE = 24
 _logos: dict = {}
 _tried: dict = {}
 
 
 def _download(code, path):
-    try:
-        with urllib.request.urlopen(LOGO_URL.format(code), timeout=8) as resp:
-            data = resp.read()
-        os.makedirs(LOGO_DIR, exist_ok=True)
-        with open(path + ".part", "wb") as f:
-            f.write(data)
-        os.replace(path + ".part", path)
-    except OSError:
-        pass  # no logo or no network: the card stays text only
+    for url in LOGO_URLS:
+        try:
+            with urllib.request.urlopen(url.format(code), timeout=8) as resp:
+                data = resp.read()
+            box = Image.open(io.BytesIO(data)).convert("RGBA").getchannel("A").getbbox()
+            if not box or box[2] - box[0] > 3 * (box[3] - box[1]):
+                continue  # a wide wordmark is unreadable at this size
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path + ".part", "wb") as f:
+                f.write(data)
+            os.replace(path + ".part", path)
+            return
+        except (OSError, ValueError):
+            continue
 
 
 def _tile(path):
@@ -35,7 +46,7 @@ def _tile(path):
     src = src.crop(src.getchannel("A").getbbox())
     src.thumbnail((LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
     # dark logos get a white backing so they show up on the LEDs
-    dark = ImageStat.Stat(src.convert("L"), src.getchannel("A")).mean[0] < 90
+    dark = ImageStat.Stat(src.convert("L"), src.getchannel("A")).mean[0] < 60
     tile = Image.new("RGB", (LOGO_SIZE, LOGO_SIZE), (255, 255, 255) if dark else (0, 0, 0))
     tile.paste(src, ((LOGO_SIZE - src.width) // 2, (LOGO_SIZE - src.height) // 2), src)
     return tile
@@ -47,7 +58,8 @@ def get_logo(callsign):
         return None
     code = match[1]
     if code not in _logos:
-        path = os.path.join(LOGO_DIR, code + ".png")
+        mine = os.path.join(DATA_DIR, "my_logos", code + ".png")
+        path = mine if os.path.exists(mine) else os.path.join(DATA_DIR, "logo_cache", code + ".png")
         if os.path.exists(path):
             try:
                 _logos[code] = _tile(path)
