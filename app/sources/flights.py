@@ -1,6 +1,7 @@
 """Overhead flight data via free adsb.fi + adsbdb route lookup, plus built-in Demo Mode."""
 import asyncio
 import math
+import os
 import re
 import time
 
@@ -22,6 +23,44 @@ def compass_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     x = math.sin(dl) * math.cos(p2)
     y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
     return (math.degrees(math.atan2(x, y)) + 360) % 360
+
+
+# Optional live routes: set FLIGHTAWARE_KEY. 30 lookups a day stays inside $5 a month.
+AERO_URL = "https://aeroapi.flightaware.com/aeroapi/flights/"
+AERO_DAILY = 30
+AERO_COUNT = os.path.join(os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data"), "aero_usage.txt")
+
+
+def _take_lookup() -> bool:
+    today = time.strftime("%Y-%m-%d")
+    try:
+        with open(AERO_COUNT) as f:
+            day, used = f.read().split()
+        used = int(used) if day == today else 0
+    except (OSError, ValueError):
+        used = 0
+    if used >= AERO_DAILY:
+        return False
+    os.makedirs(os.path.dirname(AERO_COUNT), exist_ok=True)
+    with open(AERO_COUNT, "w") as f:
+        f.write(f"{today} {used + 1}")
+    return True
+
+
+def plausible(p: dict, route: dict) -> bool:
+    """Could this aircraft really be flying this route right now?"""
+    o, d = route.get("o"), route.get("d")
+    if not o or not d or None in o or None in d:
+        return True
+    here = (p["lat"], p["lon"])
+    to_o, to_d = haversine_miles(*o, *here), haversine_miles(*here, *d)
+    if to_o + to_d > haversine_miles(*o, *d) * 1.15 + 60:
+        return False  # nowhere near the path
+    if (to_d < 60 and p["climb"] > 600) or (to_o < 60 and p["climb"] < -600):
+        return False  # climbing out of the "destination" or descending into the "origin"
+    if min(to_o, to_d) >= 60:
+        return abs((compass_bearing(*here, *d) - p["track"] + 180) % 360 - 180) < 90
+    return True
 
 
 def demo_planes(now: float, radius: float = 15.0) -> list[dict]:
@@ -54,6 +93,7 @@ class FlightSource:
         self.error: str = ""
         self.source_label: str = "Demo"
         self._routes: dict[str, dict | None] = {}
+        self._live: dict = {}
         self._refresh_event = asyncio.Event()
 
     def trigger_refresh(self):
@@ -115,6 +155,8 @@ class FlightSource:
                     self._routes[callsign] = None
                     return None
                 info = {
+                    "o": tuple((data.get("origin") or {}).get(k) for k in ("latitude", "longitude")),
+                    "d": tuple((data.get("destination") or {}).get(k) for k in ("latitude", "longitude")),
                     "airline": (data.get("airline") or {}).get("name") or "",
                     "from": (data.get("origin") or {}).get("iata_code") or (data.get("origin") or {}).get("icao_code") or "",
                     "to": (data.get("destination") or {}).get("iata_code") or (data.get("destination") or {}).get("icao_code") or "",
@@ -123,6 +165,29 @@ class FlightSource:
                 return info
         except Exception:
             return None
+
+    async def _live_route(self, session, callsign: str, spend: bool) -> dict | None:
+        key = os.environ.get("FLIGHTAWARE_KEY")
+        hit = self._live.get(callsign)
+        if hit and time.time() - hit[0] < 7200:
+            return hit[1]
+        if not key or not spend or not _take_lookup():
+            return None
+        route = None
+        try:
+            async with session.get(AERO_URL + callsign, headers={"x-apikey": key}, timeout=8) as resp:
+                if resp.status != 200:
+                    print(f"FlightAware lookup failed: HTTP {resp.status}")
+                flights = (await resp.json()).get("flights") or [] if resp.status == 200 else []
+            for f in flights:
+                if f.get("actual_off") and not f.get("actual_on"):  # in the air now
+                    o, d = f.get("origin") or {}, f.get("destination") or {}
+                    route = {"from": o.get("code_iata") or o.get("code") or "", "to": d.get("code_iata") or d.get("code") or ""}
+                    break
+        except Exception as e:
+            print(f"FlightAware lookup failed: {type(e).__name__}")
+        self._live[callsign] = (time.time(), route)
+        return route
 
     async def poll_once(self, session, cfg: dict):
         if cfg.get("demo_mode", True):
@@ -161,6 +226,9 @@ class FlightSource:
                 "callsign": cs or a.get("r") or a.get("hex", "N/A").upper(),
                 "airline": a.get("ownOp") or "",
                 "aircraft": a.get("t") or "",
+                "lat": a["lat"],
+                "lon": a["lon"],
+                "climb": a.get("baro_rate") or a.get("geom_rate") or 0,
                 "from": "",
                 "to": "",
                 "alt": round(max(0, int(alt)) / 100) * 100,
@@ -174,13 +242,16 @@ class FlightSource:
 
         out.sort(key=lambda x: x["miles"])
         # Enrich top 6 closest commercial flights with route info (cached)
-        for p in out[:6]:
+        for i, p in enumerate(out[:6]):
             if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", p["callsign"]) and not p["military"]:
                 r = await self._lookup_route(session, p["callsign"])
+                now = await self._live_route(session, p["callsign"], spend=i < 2)
                 if r:
                     p["airline"] = r["airline"] or p["airline"]
-                    p["from"] = r["from"]
-                    p["to"] = r["to"]
+                if now:
+                    p.update(now)
+                elif r and plausible(p, r):
+                    p["from"], p["to"] = r["from"], r["to"]
 
         self.planes = out[:20]
         self.last_ok = time.time()

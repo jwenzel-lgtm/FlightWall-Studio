@@ -1,270 +1,210 @@
-"""Overhead flight data via free adsb.fi + adsbdb route lookup, plus built-in Demo Mode."""
-import asyncio
+"""Overhead Flight Cards and Mini Radar screens."""
 import math
 import os
 import re
+import threading
 import time
+import urllib.request
 
-ADSB_API = "https://opendata.adsb.fi/api"
-ROUTE_API = "https://api.adsbdb.com/v0"
+from PIL import Image, ImageStat
 
+from ..canvas import AMBER, CYAN, DIM, FAINT, GOLD, GREEN, H, MEDIUM, RED, SMALL, SOFT, TINY, W, WHITE, text_width
 
-def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    r = 3958.7613
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp, dl = math.radians(lat2 - lat1), math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-
-def compass_bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dl = math.radians(lon2 - lon1)
-    x = math.sin(dl) * math.cos(p2)
-    y = math.cos(p1) * math.sin(p2) - math.sin(p1) * math.cos(p2) * math.cos(dl)
-    return (math.degrees(math.atan2(x, y)) + 360) % 360
+# Airline logos by ICAO code, downloaded once and kept in data/logos
+LOGO_URL = "https://raw.githubusercontent.com/sexym0nk3y/airline-logos/main/logos/{}.png"
+LOGO_DIR = os.path.join(os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data"), "logos")
+LOGO_SIZE = 24
+_logos: dict = {}
+_tried: dict = {}
 
 
-# Optional live routes: set FLIGHTAWARE_KEY. 30 lookups a day stays inside $5 a month.
-AERO_URL = "https://aeroapi.flightaware.com/aeroapi/flights/"
-AERO_DAILY = 30
-AERO_COUNT = os.path.join(os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data"), "aero_usage.txt")
-
-
-def _take_lookup() -> bool:
-    today = time.strftime("%Y-%m-%d")
+def _download(code, path):
     try:
-        with open(AERO_COUNT) as f:
-            day, used = f.read().split()
-        used = int(used) if day == today else 0
-    except (OSError, ValueError):
-        used = 0
-    if used >= AERO_DAILY:
-        return False
-    os.makedirs(os.path.dirname(AERO_COUNT), exist_ok=True)
-    with open(AERO_COUNT, "w") as f:
-        f.write(f"{today} {used + 1}")
-    return True
+        with urllib.request.urlopen(LOGO_URL.format(code), timeout=8) as resp:
+            data = resp.read()
+        os.makedirs(LOGO_DIR, exist_ok=True)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    except OSError:
+        pass  # no logo or no network: the card stays text only
 
 
-def plausible(p: dict, route: dict) -> bool:
-    """Could this aircraft really be flying this route right now?"""
-    o, d = route.get("o"), route.get("d")
-    if not o or not d or None in o or None in d:
-        return True
-    here = (p["lat"], p["lon"])
-    to_o, to_d = haversine_miles(*o, *here), haversine_miles(*here, *d)
-    if to_o + to_d > haversine_miles(*o, *d) * 1.15 + 60:
-        return False  # nowhere near the path
-    if (to_d < 60 and p["climb"] > 600) or (to_o < 60 and p["climb"] < -600):
-        return False  # climbing out of the "destination" or descending into the "origin"
-    if min(to_o, to_d) >= 60:
-        return abs((compass_bearing(*here, *d) - p["track"] + 180) % 360 - 180) < 90
-    return True
+def _tile(path):
+    src = Image.open(path).convert("RGBA")
+    src = src.crop(src.getchannel("A").getbbox())
+    src.thumbnail((LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
+    # dark logos get a white backing so they show up on the LEDs
+    dark = ImageStat.Stat(src.convert("L"), src.getchannel("A")).mean[0] < 90
+    tile = Image.new("RGB", (LOGO_SIZE, LOGO_SIZE), (255, 255, 255) if dark else (0, 0, 0))
+    tile.paste(src, ((LOGO_SIZE - src.width) // 2, (LOGO_SIZE - src.height) // 2), src)
+    return tile
 
 
-def demo_planes(now: float, radius: float = 15.0) -> list[dict]:
-    """Smoothly moving sample flights so users can preview without live radar."""
-    t = now / 18.0
-    samples = [
-        {"hex": "demo01", "callsign": "UAL123", "airline": "United", "aircraft": "B738", "from": "EWR", "to": "LAX", "alt": 14200, "speed": 345, "track": 265, "base_dist": 3.4, "base_bearing": 42, "military": False, "tracked": True},
-        {"hex": "demo02", "callsign": "DAL402", "airline": "Delta", "aircraft": "A321", "from": "JFK", "to": "MIA", "alt": 9800, "speed": 290, "track": 195, "base_dist": 6.1, "base_bearing": 140, "military": False, "tracked": True},
-        {"hex": "demo03", "callsign": "BAW178", "airline": "British Airways", "aircraft": "B77W", "from": "LHR", "to": "JFK", "alt": 24500, "speed": 470, "track": 235, "base_dist": 9.8, "base_bearing": 305, "military": False, "tracked": False},
-        {"hex": "demo04", "callsign": "RCH412", "airline": "US Air Force", "aircraft": "C17", "from": "WRI", "to": "RMS", "alt": 18600, "speed": 410, "track": 65, "base_dist": 11.2, "base_bearing": 215, "military": True, "tracked": False},
-    ]
-    out = []
-    for idx, p in enumerate(samples):
-        ang = (p["base_bearing"] + (t * (10 + idx * 3))) % 360
-        dist = max(1.2, min(radius * 0.92, p["base_dist"] + math.sin(t + idx) * 1.4))
-        out.append({
-            **p,
-            "miles": round(dist, 1),
-            "bearing": round(ang, 1),
-            "track": round((p["track"] + math.sin(t + idx) * 8) % 360),
-            "alt": p["alt"] + int(math.sin(t + idx) * 400),
-        })
-    return sorted(out, key=lambda x: x["miles"])
-
-
-class FlightSource:
-    def __init__(self):
-        self.planes: list[dict] = []
-        self.last_ok: float = 0.0
-        self.error: str = ""
-        self.source_label: str = "Demo"
-        self._routes: dict[str, dict | None] = {}
-        self._live: dict = {}
-        self._refresh_event = asyncio.Event()
-
-    def trigger_refresh(self):
-        self._refresh_event.set()
-
-    def filtered(self, cfg: dict) -> list[dict]:
-        demo = bool(cfg.get("demo_mode", True))
-        radius = max(2.0, min(80.0, float(cfg.get("radius_miles", 15))))
-        tracked_set = {re.sub(r"[\s-]", "", str(x).upper()) for x in (cfg.get("tracked") or []) if str(x).strip()}
-        raw = demo_planes(time.time(), radius) if demo else list(self.planes)
-        min_alt = int(cfg.get("min_alt", 0) or 0)
-        max_alt = int(cfg.get("max_alt", 60000) or 60000)
-        mil_only = bool(cfg.get("military_only", False))
-        airline_q = str(cfg.get("airline_filter") or "").strip().upper()
-
-        result = []
-        for p in raw:
-            cs = (p.get("callsign") or "").upper()
-            is_tracked = cs in tracked_set
-            item = {**p, "tracked": is_tracked}
-            if mil_only and not item.get("military"):
-                continue
-            alt = item.get("alt") or 0
-            if not is_tracked and (alt < min_alt or alt > max_alt):
-                continue
-            if airline_q:
-                hay = f"{cs} {(item.get('airline') or '').upper()} {(item.get('from') or '').upper()} {(item.get('to') or '').upper()}"
-                if airline_q not in hay:
-                    continue
-            result.append(item)
-        result.sort(key=lambda x: (not x["tracked"], x.get("miles", 999)))
-        return result
-
-    def status(self, cfg: dict) -> dict:
-        demo = bool(cfg.get("demo_mode", True))
-        age = None if demo or not self.last_ok else round(time.time() - self.last_ok)
-        stale = (not demo) and (age is None or age > 90)
-        return {
-            "mode": "demo" if demo else "live",
-            "source": "Demo Mode" if demo else "adsb.fi",
-            "count": len(self.filtered(cfg)),
-            "age_sec": age,
-            "stale": stale,
-            "error": "" if demo else self.error,
-        }
-
-    async def _lookup_route(self, session, callsign: str) -> dict | None:
-        if callsign in self._routes:
-            return self._routes[callsign]
-        if len(self._routes) > 400:
-            self._routes.clear()
-        try:
-            async with session.get(f"{ROUTE_API}/callsign/{callsign}", timeout=6) as resp:
-                if resp.status != 200:
-                    self._routes[callsign] = None
-                    return None
-                data = (await resp.json()).get("response", {}).get("flightroute")
-                if not data:
-                    self._routes[callsign] = None
-                    return None
-                info = {
-                    "o": tuple((data.get("origin") or {}).get(k) for k in ("latitude", "longitude")),
-                    "d": tuple((data.get("destination") or {}).get(k) for k in ("latitude", "longitude")),
-                    "airline": (data.get("airline") or {}).get("name") or "",
-                    "from": (data.get("origin") or {}).get("iata_code") or (data.get("origin") or {}).get("icao_code") or "",
-                    "to": (data.get("destination") or {}).get("iata_code") or (data.get("destination") or {}).get("icao_code") or "",
-                }
-                self._routes[callsign] = info
-                return info
-        except Exception:
-            return None
-
-    async def _live_route(self, session, callsign: str, spend: bool) -> dict | None:
-        key = os.environ.get("FLIGHTAWARE_KEY")
-        hit = self._live.get(callsign)
-        if hit and time.time() - hit[0] < 7200:
-            return hit[1]
-        if not key or not spend or not _take_lookup():
-            return None
-        route = None
-        try:
-            async with session.get(AERO_URL + callsign, headers={"x-apikey": key}, timeout=8) as resp:
-                if resp.status != 200:
-                    print(f"FlightAware lookup failed: HTTP {resp.status}")
-                flights = (await resp.json()).get("flights") or [] if resp.status == 200 else []
-            for f in flights:
-                if f.get("actual_off") and not f.get("actual_on"):  # in the air now
-                    o, d = f.get("origin") or {}, f.get("destination") or {}
-                    route = {"from": o.get("code_iata") or o.get("code") or "", "to": d.get("code_iata") or d.get("code") or ""}
-                    break
-        except Exception as e:
-            print(f"FlightAware lookup failed: {type(e).__name__}")
-        self._live[callsign] = (time.time(), route)
-        return route
-
-    async def poll_once(self, session, cfg: dict):
-        if cfg.get("demo_mode", True):
-            self.source_label = "Demo"
-            self.error = ""
-            return
-        lat = float(cfg.get("lat", 40.6892))
-        lon = float(cfg.get("lon", -74.0445))
-        radius = max(2, min(80, int(cfg.get("radius_miles", 15))))
-        nm = max(3, min(100, int(radius * 0.87) + 2))
-        url = f"{ADSB_API}/v3/lat/{lat:.4f}/lon/{lon:.4f}/dist/{nm}"
-        try:
-            async with session.get(url, timeout=10) as resp:
-                if resp.status != 200:
-                    self.error = f"adsb.fi HTTP {resp.status}"
-                    return
-                payload = await resp.json()
-        except Exception as e:
-            self.error = f"Radar offline: {type(e).__name__}"
-            return
-
-        aircraft = payload.get("ac") or []
-        out = []
-        for a in aircraft:
-            alt = a.get("alt_baro")
-            if alt is None or alt == "ground" or a.get("lat") is None or a.get("lon") is None:
-                continue
-            if a.get("seen_pos", 0) > 45 or a.get("t") in ("TWR", "GND"):
-                continue
-            dist = haversine_miles(lat, lon, a["lat"], a["lon"])
-            if dist > radius:
-                continue
-            cs = (a.get("flight") or "").strip().upper()
-            plane = {
-                "hex": a.get("hex", ""),
-                "callsign": cs or a.get("r") or a.get("hex", "N/A").upper(),
-                "airline": a.get("ownOp") or "",
-                "aircraft": a.get("t") or "",
-                "lat": a["lat"],
-                "lon": a["lon"],
-                "climb": a.get("baro_rate") or a.get("geom_rate") or 0,
-                "from": "",
-                "to": "",
-                "alt": round(max(0, int(alt)) / 100) * 100,
-                "speed": round((a.get("gs") or 0) * 1.15078),
-                "track": round(a.get("track") or a.get("true_heading") or 0),
-                "miles": round(dist, 1),
-                "bearing": round(compass_bearing(lat, lon, a["lat"], a["lon"]), 1),
-                "military": bool((a.get("dbFlags") or 0) & 1),
-            }
-            out.append(plane)
-
-        out.sort(key=lambda x: x["miles"])
-        # Enrich top 6 closest commercial flights with route info (cached)
-        for i, p in enumerate(out[:6]):
-            if re.fullmatch(r"[A-Z]{3}\d[A-Z0-9]*", p["callsign"]) and not p["military"]:
-                r = await self._lookup_route(session, p["callsign"])
-                now = await self._live_route(session, p["callsign"], spend=i < 2)
-                if r:
-                    p["airline"] = r["airline"] or p["airline"]
-                if now:
-                    p.update(now)
-                elif r and plausible(p, r):
-                    p["from"], p["to"] = r["from"], r["to"]
-
-        self.planes = out[:20]
-        self.last_ok = time.time()
-        self.error = ""
-        self.source_label = "adsb.fi"
-
-    async def run_loop(self, session, get_settings):
-        while True:
-            self._refresh_event.clear()
-            cfg = get_settings().get("flights", {})
-            if not cfg.get("demo_mode", True):
-                await self.poll_once(session, cfg)
+def get_logo(callsign):
+    match = re.match(r"([A-Z]{3})\d", callsign or "")
+    if not match:
+        return None
+    code = match[1]
+    if code not in _logos:
+        path = os.path.join(LOGO_DIR, code + ".png")
+        if os.path.exists(path):
             try:
-                await asyncio.wait_for(self._refresh_event.wait(), timeout=20.0)
-            except asyncio.TimeoutError:
-                pass
+                _logos[code] = _tile(path)
+            except (OSError, ValueError, ZeroDivisionError):
+                return None
+        elif time.monotonic() - _tried.get(code, -600) >= 600:
+            _tried[code] = time.monotonic()
+            threading.Thread(target=_download, args=(code, path), daemon=True).start()
+    return _logos.get(code)
+
+
+def render_cards(c, elapsed: float, ctx: dict):
+    cfg = ctx["settings"].get("flights", {})
+    source = ctx["flights"]
+    planes = source.filtered(cfg)
+    st = source.status(cfg)
+
+    if not planes:
+        c.frame(FAINT, 1)
+        title = "RADAR STALE" if st["stale"] else "CLEAR SKIES"
+        sub = st["error"] or f"No aircraft within {cfg.get('radius_miles', 15)} mi"
+        c.text(W // 2, 24, title, SMALL, RED if st["stale"] else CYAN, anchor="c")
+        c.text(W // 2, 39, sub, TINY, SOFT, anchor="c", room=W - 12)
+        if st["mode"] == "live":
+            c.text(W // 2, 52, "Source: adsb.fi", TINY, DIM, anchor="c")
+        return
+
+    idx = int(elapsed // 6) % len(planes)
+    p = planes[idx]
+    fields = cfg.get("fields") or {}
+
+    # Top header: callsign + badge (DEMO / TRACK / MIL) + counter
+    logo = get_logo(p["callsign"])
+    x = 30 if logo else 4
+    if logo:
+        c.img.paste(logo, (2, 3))
+    font = MEDIUM if text_width(p["callsign"], MEDIUM) <= 80 - x else SMALL
+    c.text(x, 15, p["callsign"], font, WHITE, room=80 - x)
+    if p.get("tracked"):
+        c.pill(82, 4, "TRACK", bg=GOLD)
+    elif p.get("military"):
+        c.pill(86, 4, "MIL", bg=RED, fg=WHITE)
+    elif st["mode"] == "demo":
+        c.pill(84, 4, "DEMO", bg=CYAN)
+    else:
+        c.text(W - 4, 12, f"{idx + 1}/{len(planes)}", TINY, DIM, anchor="r")
+
+    c.hline(19, FAINT, x - 1, W - 4)
+
+    # Middle: route or airline
+    y = 31
+    if fields.get("route", True) and p.get("from") and p.get("to"):
+        c.text(x, y, p["from"], SMALL, CYAN)
+        c.text(x + 28, y, "->", SMALL, DIM)
+        c.text(x + 42, y, p["to"], SMALL, GREEN)
+        if p.get("airline") and not logo:
+            c.text(W - 4, y, p["airline"], TINY, SOFT, anchor="r", room=50)
+    else:
+        label = p.get("airline") or "Nearby Aircraft"
+        c.text(x, y, label, SMALL, CYAN, room=W - 18 - x)
+
+    # Heading arrow on right side
+    c.arrow(W - 11, 36, float(p.get("track") or 0), color=AMBER, radius=5)
+
+    # Bottom metrics row
+    parts = []
+    if fields.get("altitude", True) and p.get("alt") is not None:
+        parts.append(f"{p['alt']:,}ft")
+    if fields.get("speed", True) and p.get("speed"):
+        parts.append(f"{p['speed']}mph")
+    if fields.get("distance", True) and p.get("miles") is not None:
+        parts.append(f"{p['miles']}mi")
+    c.text(4, 47, "  ".join(parts) or "In flight", TINY, AMBER, room=W - 22)
+
+    # Footer: aircraft type + data age/status
+    footer_left = p.get("aircraft") or "AIRCRAFT"
+    if not fields.get("aircraft", True):
+        footer_left = ""
+    c.text(4, 59, footer_left, TINY, SOFT)
+    if st["stale"]:
+        c.text(W - 4, 59, "STALE DATA", TINY, RED, anchor="r")
+    elif st["mode"] == "demo":
+        c.text(W - 4, 59, f"DEMO {idx + 1}/{len(planes)}", TINY, DIM, anchor="r")
+    else:
+        age = st["age_sec"]
+        age_txt = f"{age}s ago" if age is not None else "live"
+        c.text(W - 4, 59, f"adsb.fi {age_txt}", TINY, DIM, anchor="r")
+
+
+# One LED color per radar row
+PALETTE = [(40, 225, 235), (255, 80, 170), (255, 225, 40), (60, 225, 110), (185, 115, 255), (255, 125, 25)]
+_assigned: dict[str, int] = {}
+
+
+def flight_colors(planes):
+    """A distinct color per flight, kept for as long as it stays on the radar."""
+    keys = [p.get("hex") or p["callsign"] for p in planes]
+    for gone in set(_assigned) - set(keys):
+        del _assigned[gone]
+    for k in keys:
+        if k not in _assigned:
+            _assigned[k] = min(set(range(len(PALETTE))) - set(_assigned.values()))
+    return [PALETTE[_assigned[k]] for k in keys]
+
+
+def render_radar(c, elapsed: float, ctx: dict):
+    cfg = ctx["settings"].get("flights", {})
+    source = ctx["flights"]
+    shown = source.filtered(cfg)[:6]
+    colors = flight_colors(shown)
+    st = source.status(cfg)
+    radius_mi = max(2.0, float(cfg.get("radius_miles", 15)))
+    cx, cy, max_r = 32, 32, 23
+
+    def point(deg, r):
+        rad = math.radians(deg - 90.0)
+        return round(cx + math.cos(rad) * r), round(cy + math.sin(rad) * r)
+
+    # Range rings
+    for r in (max_r, max_r // 2):
+        c.d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(18, 48, 30))
+
+    # Compass rose: long cardinal points, shorter diagonal ones, red north
+    c.d.polygon([point(i * 22.5, (max_r, 5, 12, 5)[i % 4]) for i in range(16)], outline=(45, 80, 62))
+    c.d.polygon([point(0, max_r), point(22.5, 5), (cx, cy), point(-22.5, 5)], fill=(110, 30, 28))
+
+    # Rotating sweep beam
+    sweep = (elapsed * 95.0) % 360.0
+    for trail in range(0, 26, 6):
+        c.d.line((cx, cy, *point(sweep - trail, max_r)), fill=(10, max(25, 130 - trail * 4), 45))
+
+    c.d.rectangle((cx - 1, cy - 1, cx + 1, cy + 1), fill=WHITE)
+
+    for p, col in zip(shown, colors):
+        frac = min(0.95, float(p.get("miles", 0)) / radius_mi)
+        px, py = point(float(p.get("bearing", 0)), frac * max_r)
+        c.d.rectangle((px - 1, py - 1, px + 1, py + 1), fill=col)
+        if p.get("tracked"):
+            c.d.rectangle((px - 2, py - 2, px + 2, py + 2), outline=WHITE)
+
+    for x, y, letter, col in ((32, 7, "N", RED), (32, 63, "S", SOFT), (4, 35, "W", SOFT), (60, 35, "E", SOFT)):
+        c.text(x, y, letter, TINY, col, anchor="c")
+
+    # Color key: the six closest flights
+    rx = 66
+    c.text(rx, 11, "RADAR", SMALL, GREEN)
+    badge = "DEMO" if st["mode"] == "demo" else f"{int(radius_mi)}mi"
+    c.text(W - 3, 11, badge, TINY, CYAN if st["mode"] == "demo" else DIM, anchor="r")
+    c.hline(14, (20, 55, 35), rx, W - 3)
+
+    if not shown:
+        c.text(rx, 30, "No aircraft", TINY, SOFT)
+        c.text(rx, 40, "in range", TINY, DIM)
+        return
+
+    for i, (p, col) in enumerate(zip(shown, colors)):
+        y = 22 + i * 8
+        c.d.rectangle((rx, y - 4, rx + 2, y - 2), fill=col)
+        c.text(rx + 5, y, p["callsign"][:7], TINY, col)
+        c.text(W - 3, y, f"{p['miles']:.0f}m", TINY, SOFT, anchor="r")
