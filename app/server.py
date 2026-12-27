@@ -186,9 +186,15 @@ def allowed_host(host: str, extra=()) -> bool:
     )
 
 
+def cloud_shell_host() -> str:
+    """Public Web Preview hostname when running in Google Cloud Shell, else empty."""
+    web_host = os.environ.get("WEB_HOST", "")
+    return f"{PORT}-{web_host}".lower() if web_host else ""
+
+
 @web.middleware
 async def security_middleware(request, handler):
-    if not allowed_host(request.host, studio.store.settings.get("hosts") or ()):
+    if not allowed_host(request.host, [*(studio.store.settings.get("hosts") or ()), cloud_shell_host()]):
         raise web.HTTPForbidden(text="Host not allowed. Add this hostname to Settings -> Allowed Hosts.")
     if request.method not in ("GET", "HEAD") and request.headers.get("X-Studio") != "1" and request.headers.get("X-Wall") != "1":
         raise web.HTTPForbidden(text="Missing X-Studio header")
@@ -306,7 +312,7 @@ async def wall_alive(request):
 @routes.get("/ws")
 async def ws_preview(request):
     origin = request.headers.get("Origin")
-    if origin and origin.split("://")[-1] != request.host:
+    if origin and origin.split("://")[-1] not in (request.host, cloud_shell_host()):
         raise web.HTTPForbidden()
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=4096)
     await ws.prepare(request)
