@@ -1,7 +1,62 @@
 """Overhead Flight Cards and Mini Radar screens."""
 import math
+import os
+import re
+import threading
+import time
+import urllib.request
 
-from ..canvas import AMBER, CYAN, DIM, FAINT, GOLD, GREEN, H, MEDIUM, RED, SMALL, SOFT, TINY, W, WHITE
+from PIL import Image, ImageStat
+
+from ..canvas import AMBER, CYAN, DIM, FAINT, GOLD, GREEN, H, MEDIUM, RED, SMALL, SOFT, TINY, W, WHITE, text_width
+
+# Airline logos by ICAO code, downloaded once and kept in data/logos
+LOGO_URL = "https://raw.githubusercontent.com/sexym0nk3y/airline-logos/main/logos/{}.png"
+LOGO_DIR = os.path.join(os.environ.get("STUDIO_DATA") or os.path.join(os.path.dirname(__file__), "..", "..", "data"), "logos")
+LOGO_SIZE = 24
+_logos: dict = {}
+_tried: dict = {}
+
+
+def _download(code, path):
+    try:
+        with urllib.request.urlopen(LOGO_URL.format(code), timeout=8) as resp:
+            data = resp.read()
+        os.makedirs(LOGO_DIR, exist_ok=True)
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    except OSError:
+        pass  # no logo or no network: the card stays text only
+
+
+def _tile(path):
+    src = Image.open(path).convert("RGBA")
+    src = src.crop(src.getchannel("A").getbbox())
+    src.thumbnail((LOGO_SIZE, LOGO_SIZE), Image.LANCZOS)
+    # dark logos get a white backing so they show up on the LEDs
+    dark = ImageStat.Stat(src.convert("L"), src.getchannel("A")).mean[0] < 90
+    tile = Image.new("RGB", (LOGO_SIZE, LOGO_SIZE), (255, 255, 255) if dark else (0, 0, 0))
+    tile.paste(src, ((LOGO_SIZE - src.width) // 2, (LOGO_SIZE - src.height) // 2), src)
+    return tile
+
+
+def get_logo(callsign):
+    match = re.match(r"([A-Z]{3})\d", callsign or "")
+    if not match:
+        return None
+    code = match[1]
+    if code not in _logos:
+        path = os.path.join(LOGO_DIR, code + ".png")
+        if os.path.exists(path):
+            try:
+                _logos[code] = _tile(path)
+            except (OSError, ValueError, ZeroDivisionError):
+                return None
+        elif time.monotonic() - _tried.get(code, -600) >= 600:
+            _tried[code] = time.monotonic()
+            threading.Thread(target=_download, args=(code, path), daemon=True).start()
+    return _logos.get(code)
 
 
 def render_cards(c, elapsed: float, ctx: dict):
@@ -25,7 +80,12 @@ def render_cards(c, elapsed: float, ctx: dict):
     fields = cfg.get("fields") or {}
 
     # Top header: callsign + badge (DEMO / TRACK / MIL) + counter
-    c.text(4, 15, p["callsign"], MEDIUM, WHITE, room=76)
+    logo = get_logo(p["callsign"])
+    x = 30 if logo else 4
+    if logo:
+        c.img.paste(logo, (2, 3))
+    font = MEDIUM if text_width(p["callsign"], MEDIUM) <= 80 - x else SMALL
+    c.text(x, 15, p["callsign"], font, WHITE, room=80 - x)
     if p.get("tracked"):
         c.pill(82, 4, "TRACK", bg=GOLD)
     elif p.get("military"):
@@ -35,19 +95,19 @@ def render_cards(c, elapsed: float, ctx: dict):
     else:
         c.text(W - 4, 12, f"{idx + 1}/{len(planes)}", TINY, DIM, anchor="r")
 
-    c.hline(19, FAINT, 3, W - 4)
+    c.hline(19, FAINT, x - 1, W - 4)
 
     # Middle: route or airline
     y = 31
     if fields.get("route", True) and p.get("from") and p.get("to"):
-        c.text(4, y, p["from"], SMALL, CYAN)
-        c.text(32, y, "->", SMALL, DIM)
-        c.text(46, y, p["to"], SMALL, GREEN)
-        if p.get("airline"):
+        c.text(x, y, p["from"], SMALL, CYAN)
+        c.text(x + 28, y, "->", SMALL, DIM)
+        c.text(x + 42, y, p["to"], SMALL, GREEN)
+        if p.get("airline") and not logo:
             c.text(W - 4, y, p["airline"], TINY, SOFT, anchor="r", room=50)
     else:
         label = p.get("airline") or "Nearby Aircraft"
-        c.text(4, y, label, SMALL, CYAN, room=W - 22)
+        c.text(x, y, label, SMALL, CYAN, room=W - 18 - x)
 
     # Heading arrow on right side
     c.arrow(W - 11, 36, float(p.get("track") or 0), color=AMBER, radius=5)
